@@ -164,3 +164,24 @@ Shevery-API builds upon the Android privileged IPC ecosystem and incorporates ar
 ## License
 
 MIT License
+
+### Expose an app action to Shevery Agent
+
+A native Shevery API app with a current grant can opt in to named Agent actions. Add a subclass of `SheveryAgentActionProvider` from the provider library. Implement `getSupportedActions()` and `runAction(String)`, with each action mapped to a specific app operation. Use `result(success, output)` to report the outcome. Keep the output suitable for the user's selected AI provider. The call runs in the app's own process with its existing permissions.
+
+Declare the provider in the app manifest:
+
+```xml
+<provider
+    android:name=".MyAgentActions"
+    android:authorities="${applicationId}.shevery.agent"
+    android:exported="true"
+    android:readPermission="com.hamondev.shevery.permission.AGENT_APP_ACTION"
+    android:writePermission="com.hamondev.shevery.permission.AGENT_APP_ACTION">
+    <meta-data
+        android:name="com.hamondev.shevery.agent.ACTIONS"
+        android:value="refresh,export-summary" />
+</provider>
+```
+
+Keep the advertised IDs and the supported IDs in sync. Shevery checks the active grant and presents the app and action ID for approval before each call. The provider accepts calls from the Shevery manager with its signature permission. The app must declare native API support and request the native Shevery permission, as provided by the SDK manifest. The SDK verifies the active grant again in the app process. Legacy-only apps are ineligible. The demo app exposes a read-only action named `android-version` after it receives a Shevery grant.

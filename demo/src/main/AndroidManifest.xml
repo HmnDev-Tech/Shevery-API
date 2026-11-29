@@ -25,6 +25,15 @@
             android:exported="true"
             android:multiprocess="false" />
 
+        <provider
+            android:name=".DemoAgentActions"
+            android:authorities="${applicationId}.shevery.agent"
+            android:exported="true"
+            android:readPermission="com.hamondev.shevery.permission.AGENT_APP_ACTION"
+            android:writePermission="com.hamondev.shevery.permission.AGENT_APP_ACTION">
+            <meta-data android:name="com.hamondev.shevery.agent.ACTIONS" android:value="android-version" />
+        </provider>
+
         <!-- Legacy Shizuku compatibility provider -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
