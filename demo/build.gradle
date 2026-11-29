@@ -4,6 +4,7 @@ plugins {
 }
 
 android {
+    compileSdk 37
     namespace 'rikka.shizuku.demo'
     defaultConfig {
         applicationId "rikka.shizuku.demo"
