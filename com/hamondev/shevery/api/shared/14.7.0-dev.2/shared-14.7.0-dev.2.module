@@ -1,0 +1,130 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.hamondev.shevery.api",
+    "module": "shared",
+    "version": "14.7.0-dev.2",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "shared-14.7.0-dev.2.aar",
+          "url": "shared-14.7.0-dev.2.aar",
+          "size": 6453,
+          "sha512": "6079b8c5151a781e462f27087047ebcdf1b5ce28a21d2b95399b0aaefefc8b7ae017f3e82b97f273501903716ba44529c7b2151e414429f8f9f2c52f8cb7f9c4",
+          "sha256": "48e6127971ddc74b573eac429b419ee1c5b5cb453235fb403a878baa712ac3e7",
+          "sha1": "10cf51de4b8a098ea481cb63878f2f9a75a9822d",
+          "md5": "aaeeca7cea86d3383c73efb252cbeae3"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "com.hamondev.shevery.api",
+          "module": "aidl",
+          "version": {
+            "requires": "14.7.0-dev.2"
+          }
+        },
+        {
+          "group": "androidx.annotation",
+          "module": "annotation",
+          "version": {
+            "requires": "1.11.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "shared-14.7.0-dev.2.aar",
+          "url": "shared-14.7.0-dev.2.aar",
+          "size": 6453,
+          "sha512": "6079b8c5151a781e462f27087047ebcdf1b5ce28a21d2b95399b0aaefefc8b7ae017f3e82b97f273501903716ba44529c7b2151e414429f8f9f2c52f8cb7f9c4",
+          "sha256": "48e6127971ddc74b573eac429b419ee1c5b5cb453235fb403a878baa712ac3e7",
+          "sha1": "10cf51de4b8a098ea481cb63878f2f9a75a9822d",
+          "md5": "aaeeca7cea86d3383c73efb252cbeae3"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "shared-14.7.0-dev.2-sources.jar",
+          "url": "shared-14.7.0-dev.2-sources.jar",
+          "size": 5201,
+          "sha512": "a38849f3fa2cbf1990f24e3aa0cbe91ad20d4051c77fee779a70eee3c8f4be6b72bf4118bdd70d084a604100dd7b285f8d8fbd269227ed2c08df4a4420cb6fef",
+          "sha256": "6c3513536ec38f536c0b57a6d58039ee175e54111b18fab30d27c1eefbc9b5b4",
+          "sha1": "4031651a3aeae3f05dcca9bf62fbcab5332630af",
+          "md5": "df2594b5dac7cf40a1ac3401a180f785"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseJavaDocPublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "shared-14.7.0-dev.2-javadoc.jar",
+          "url": "shared-14.7.0-dev.2-javadoc.jar",
+          "size": 419753,
+          "sha512": "6f05d44a52fcb621cdf5775e89d4fcd7890d20bd1aae3960a48ff272627694795ae7916f7ad26762c68afcac9f99bb9678fa3799f145042ecba73a22cdf10cc6",
+          "sha256": "f391ef5b8826e479f6b4840844faf460026d47f76f33ce9bbf24578d715827a4",
+          "sha1": "8acdabf617bc11bea49325098fb25735de42e56d",
+          "md5": "972d9b4bbe0d679732186174a8a5e7ca"
+        }
+      ]
+    }
+  ]
+}
