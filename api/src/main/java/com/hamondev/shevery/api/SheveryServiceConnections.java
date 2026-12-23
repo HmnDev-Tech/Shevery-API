@@ -1,24 +1,45 @@
 package com.hamondev.shevery.api;
 
-import androidx.annotation.NonNull;
+import android.content.ComponentName;
+import android.content.ServiceConnection;
+import android.os.Handler;
+import android.util.Pair;
 
+import androidx.annotation.Nullable;
+
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 final class SheveryServiceConnections {
 
-    private static final Map<String, SheveryServiceConnection> CACHE = new ConcurrentHashMap<>();
+    // A client process belongs to one Android user. Tags alone are not unique across packages.
+    private static final Map<Pair<ComponentName, String>, SheveryServiceConnection> CACHE = new HashMap<>();
 
     private SheveryServiceConnections() {
     }
 
-    @NonNull
-    static SheveryServiceConnection get(SheveryPrivilege.UserServiceArgs args) {
-        String key = args.tag != null ? args.tag : args.componentName.getClassName();
-        return CACHE.computeIfAbsent(key, k -> new SheveryServiceConnection(args));
+    static synchronized SheveryServiceConnection.Subscription register(
+            SheveryPrivilege.UserServiceArgs args, ServiceConnection listener) {
+        Pair<ComponentName, String> key = Pair.create(args.componentName, args.tag);
+        return CACHE.computeIfAbsent(key, SheveryServiceConnection::new).subscribe(listener);
     }
 
-    static void remove(SheveryServiceConnection connection) {
-        CACHE.entrySet().removeIf(entry -> entry.getValue() == connection);
+    @Nullable
+    static synchronized SheveryServiceConnection find(SheveryPrivilege.UserServiceArgs args) {
+        return CACHE.get(Pair.create(args.componentName, args.tag));
+    }
+
+    static synchronized void remove(SheveryServiceConnection connection) {
+        CACHE.remove(connection.key, connection);
+    }
+
+    // Invalidate before publishing the new generation. Never unlink while holding either lock.
+    static synchronized void disconnectAllAsync(Handler handler) {
+        if (CACHE.isEmpty()) return;
+        for (SheveryServiceConnection connection : new ArrayList<>(CACHE.values())) {
+            SheveryServiceConnection.Link link = connection.closeLocked(true);
+            if (link != null) handler.post(link::unlink);
+        }
     }
 }

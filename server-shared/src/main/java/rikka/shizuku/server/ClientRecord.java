@@ -16,6 +16,7 @@ public class ClientRecord {
     public final int uid;
     public final int pid;
     public volatile IShizukuApplication client;
+    android.os.IBinder.DeathRecipient deathRecipient;
     public final String packageName;
     public final int apiVersion;
     public volatile boolean allowed;

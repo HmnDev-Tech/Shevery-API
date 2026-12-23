@@ -78,15 +78,7 @@ public class ClientManager<ConfigMgr extends ConfigManager> {
         if (client == null || packageName == null || packageName.isEmpty()) {
             return null;
         }
-        try {
-            List<String> packages = PackageManagerApis.getPackagesForUidNoThrow(uid);
-            if (packages != null && !packages.isEmpty()) {
-                enforcePackageOwnership(uid, packageName, packages);
-            }
-        } catch (SecurityException e) {
-            throw e;
-        } catch (Throwable ignored) {
-        }
+        enforcePackageOwnership(uid, packageName, PackageManagerApis.getPackagesForUidNoThrow(uid));
         ClientRecord clientRecord = new ClientRecord(uid, pid, client, packageName, apiVersion);
 
         // Decide permission & capabilities before publishing record (adapted from Porter API & Nightzuku API)
@@ -96,20 +88,49 @@ public class ClientManager<ConfigMgr extends ConfigManager> {
             clientRecord.capabilities = entry.getCapabilities();
         }
 
-        IBinder binder = client.asBinder();
-        IBinder.DeathRecipient deathRecipient = () -> {
-            clientRecords.remove(clientRecord);
-            onClientDied(clientRecord);
-        };
-        try {
-            binder.linkToDeath(deathRecipient, 0);
-        } catch (RemoteException e) {
-            LOGGER.w(e, "addClient: linkToDeath failed");
-            return null;
+        synchronized (clientRecords) {
+            ClientRecord existing = findClient(uid, pid);
+            if (existing != null) return null;
+            clientRecords.add(clientRecord);
+            try {
+                replaceCallback(clientRecord, client);
+            } catch (IllegalStateException e) {
+                clientRecords.remove(clientRecord);
+                LOGGER.w(e, "addClient: linkToDeath failed");
+                return null;
+            }
         }
-
-        clientRecords.add(clientRecord);
         return clientRecord;
+    }
+
+    /** A callback replacement must own its death notification before becoming visible. */
+    public void replaceCallback(ClientRecord record, IShizukuApplication client) {
+        synchronized (clientRecords) {
+            if (!clientRecords.contains(record)) throw new IllegalStateException("Client already died");
+            IBinder binder = client.asBinder();
+            IShizukuApplication previous = record.client;
+            IBinder.DeathRecipient old = record.deathRecipient;
+            if (old != null && previous.asBinder() == binder) return;
+            IBinder.DeathRecipient deathRecipient = () -> {
+                boolean removed;
+                synchronized (clientRecords) {
+                    removed = record.client.asBinder() == binder && clientRecords.remove(record);
+                }
+                if (removed) onClientDied(record);
+            };
+            try {
+                binder.linkToDeath(deathRecipient, 0);
+            } catch (RemoteException e) {
+                throw new IllegalStateException("Client callback is dead", e);
+            }
+            record.client = client;
+            record.deathRecipient = deathRecipient;
+            if (old != null) {
+                try {
+                    previous.asBinder().unlinkToDeath(old, 0);
+                } catch (java.util.NoSuchElementException ignored) {}
+            }
+        }
     }
 
     /**

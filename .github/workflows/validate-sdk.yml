@@ -1,0 +1,32 @@
+name: Validate SDK
+
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: ['sdk/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-sdk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  consumer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Run client tests, stage local artifacts and build the minified consumer
+        env:
+          MAVEN_REPOSITORY_DIR: ${{ runner.temp }}/shevery-maven
+        run: node .github/scripts/release.cjs

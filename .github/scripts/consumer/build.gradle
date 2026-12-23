@@ -1,0 +1,25 @@
+plugins {
+    id 'com.android.application' version '9.5.1'
+}
+
+android {
+    namespace 'test.shevery'
+    compileSdk = 36
+    defaultConfig {
+        minSdk = 24
+        targetSdk = 36
+    }
+    buildTypes {
+        release {
+            minifyEnabled = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+}
+
+dependencies {
+    // api, shared and aidl must resolve transitively.
+    def version = providers.gradleProperty('sdkVersion').get()
+    implementation "com.hamondev.shevery.api:provider:${version}"
+    implementation "com.hamondev.shevery.api:flow:${version}"
+}
