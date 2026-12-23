@@ -68,25 +68,30 @@ dependencies {
 import android.content.pm.PackageManager;
 import com.hamondev.shevery.api.SheveryApiConstants;
 import com.hamondev.shevery.api.SheveryPrivilege;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
 
     private static final int REQ_CODE_SHEVERY = 100;
+    private final ExecutorService ipc = Executors.newSingleThreadExecutor();
 
     private final SheveryPrivilege.OnPermissionResultListener permListener =
             (requestCode, grantResult) -> {
-                if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                    runPrivilegedTask();
+                if (requestCode == REQ_CODE_SHEVERY &&
+                        grantResult == PackageManager.PERMISSION_GRANTED) {
+                    ipc.execute(this::runPrivilegedTask);
                 }
             };
 
-    private final SheveryPrivilege.OnBinderReceivedListener readyListener = () -> {
-        if (SheveryPrivilege.isGranted()) {
-            runPrivilegedTask();
-        } else {
-            SheveryPrivilege.requestPermission(REQ_CODE_SHEVERY);
-        }
-    };
+    private final SheveryPrivilege.OnBinderReceivedListener readyListener = () ->
+            ipc.execute(() -> {
+                if (SheveryPrivilege.isGranted()) {
+                    runPrivilegedTask();
+                } else {
+                    SheveryPrivilege.requestPermission(REQ_CODE_SHEVERY);
+                }
+            });
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -109,6 +114,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         SheveryPrivilege.removePermissionResultListener(permListener);
         SheveryPrivilege.removeBinderReceivedListener(readyListener);
+        ipc.shutdownNow();
         super.onDestroy();
     }
 }

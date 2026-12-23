@@ -26,6 +26,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+      - name: Verify deterministic release tooling
+        run: |
+          npm ci --ignore-scripts
+          node --check .github/scripts/release.cjs
       - name: Run client tests, stage local artifacts and build the minified consumer
         env:
           MAVEN_REPOSITORY_DIR: ${{ runner.temp }}/shevery-maven
