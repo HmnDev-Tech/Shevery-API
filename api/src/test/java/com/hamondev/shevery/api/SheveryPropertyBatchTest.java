@@ -25,6 +25,8 @@ public class SheveryPropertyBatchTest {
 
     // A local Binder wire fixture exercises both client encodings, without a privileged daemon.
     private static final class Endpoint extends Binder {
+        Endpoint() { attachInterface(null, BINDER_DESCRIPTOR); }
+
         IShizukuApplication callback;
         int batches;
         int reads;
