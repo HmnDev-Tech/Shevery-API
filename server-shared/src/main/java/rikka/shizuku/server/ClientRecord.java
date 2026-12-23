@@ -45,11 +45,23 @@ public class ClientRecord {
     }
 
     public void dispatchRequestPermissionResult(int requestCode, boolean allowed, int capabilitiesMask) {
-        this.allowed = allowed;
-        this.capabilities = allowed ? capabilitiesMask : 0;
+        updateGrant(allowed, capabilitiesMask);
+        notifyPermissionResult(requestCode);
+    }
+
+    synchronized void updateGrant(boolean granted, int mask) {
+        if (!granted) allowed = false;
+        capabilities = granted ? mask : 0;
+        allowed = granted;
+    }
+
+    /** Notify the current decision without rewriting server-side authorization. */
+    public void notifyPermissionResult(int requestCode) {
         Bundle reply = new Bundle();
-        reply.putBoolean(REQUEST_PERMISSION_REPLY_ALLOWED, allowed);
-        reply.putInt(SheveryApiConstants.REQUEST_PERMISSION_REPLY_CAPABILITIES, this.capabilities);
+        synchronized (this) {
+            reply.putBoolean(REQUEST_PERMISSION_REPLY_ALLOWED, allowed);
+            reply.putInt(SheveryApiConstants.REQUEST_PERMISSION_REPLY_CAPABILITIES, allowed ? capabilities : 0);
+        }
         try {
             client.dispatchRequestPermissionResult(requestCode, reply);
         } catch (Throwable e) {

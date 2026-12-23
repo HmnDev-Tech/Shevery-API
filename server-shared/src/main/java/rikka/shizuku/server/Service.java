@@ -350,13 +350,13 @@ public abstract class Service<
         ClientRecord clientRecord = clientManager.requireClient(callingUid, callingPid);
 
         if (clientRecord.allowed) {
-            clientRecord.dispatchRequestPermissionResult(requestCode, true);
+            clientRecord.notifyPermissionResult(requestCode);
             return;
         }
 
         ConfigPackageEntry entry = configManager.find(callingUid);
         if (entry != null && entry.isDenied()) {
-            clientRecord.dispatchRequestPermissionResult(requestCode, false);
+            clientRecord.notifyPermissionResult(requestCode);
             return;
         }
 

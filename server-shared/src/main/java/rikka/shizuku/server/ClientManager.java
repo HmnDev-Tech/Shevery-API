@@ -16,6 +16,7 @@ public class ClientManager<ConfigMgr extends ConfigManager> {
     protected static final Logger LOGGER = new Logger("ClientManager");
 
     private final ConfigMgr configManager;
+    private long permissionRevision;
     private final List<ClientRecord> clientRecords = Collections.synchronizedList(new ArrayList<>());
 
     public ClientManager(ConfigMgr configManager) {
@@ -81,26 +82,57 @@ public class ClientManager<ConfigMgr extends ConfigManager> {
         enforcePackageOwnership(uid, packageName, PackageManagerApis.getPackagesForUidNoThrow(uid));
         ClientRecord clientRecord = new ClientRecord(uid, pid, client, packageName, apiVersion);
 
-        // Decide permission & capabilities before publishing record (adapted from Porter API & Nightzuku API)
-        ConfigPackageEntry entry = configManager.find(uid);
-        if (entry != null && entry.isAllowed()) {
-            clientRecord.allowed = true;
-            clientRecord.capabilities = entry.getCapabilities();
-        }
-
-        synchronized (clientRecords) {
-            ClientRecord existing = findClient(uid, pid);
-            if (existing != null) return null;
-            clientRecords.add(clientRecord);
-            try {
-                replaceCallback(clientRecord, client);
-            } catch (IllegalStateException e) {
-                clientRecords.remove(clientRecord);
-                LOGGER.w(e, "addClient: linkToDeath failed");
-                return null;
+        // A concurrent permission change may happen while resolving persisted identity.
+        for (int retry = 0; retry < 4; retry++) {
+            final long revision;
+            synchronized (clientRecords) {
+                revision = permissionRevision;
+            }
+            ConfigPackageEntry entry = configManager.find(uid);
+            synchronized (clientRecords) {
+                if (revision != permissionRevision) continue;
+                if (findClient(uid, pid) != null) return null;
+                clientRecord.allowed = entry != null && entry.isAllowed();
+                clientRecord.capabilities = clientRecord.allowed ? entry.getCapabilities() : 0;
+                clientRecords.add(clientRecord);
+                try {
+                    replaceCallback(clientRecord, client);
+                } catch (IllegalStateException e) {
+                    clientRecords.remove(clientRecord);
+                    LOGGER.w(e, "addClient: linkToDeath failed");
+                    return null;
+                }
+                return clientRecord;
             }
         }
-        return clientRecord;
+        return null;
+    }
+
+    /**
+     * Persist a manager permission decision and update every attached process before
+     * a new attachment can publish a grant read from the previous configuration.
+     * No callback or package-manager IPC runs while the records are locked.
+     */
+    public List<ClientRecord> updatePermissionPolicy(int uid, List<String> packages,
+                                                     boolean allowed, int capabilities,
+                                                     boolean persist) {
+        if (allowed && (packages == null || packages.isEmpty()))
+            throw new SecurityException("Cannot grant permission without verified packages");
+        synchronized (clientRecords) {
+            if (persist) {
+                configManager.update(uid, packages, ConfigManager.MASK_PERMISSION,
+                        allowed ? ConfigManager.FLAG_ALLOWED : ConfigManager.FLAG_DENIED);
+            }
+            permissionRevision++;
+            List<ClientRecord> affected = new ArrayList<>();
+            for (ClientRecord record : clientRecords) {
+                if (record.uid != uid) continue;
+                boolean grant = allowed && packages != null && packages.contains(record.packageName);
+                record.updateGrant(grant, capabilities);
+                affected.add(record);
+            }
+            return affected;
+        }
     }
 
     /** A callback replacement must own its death notification before becoming visible. */

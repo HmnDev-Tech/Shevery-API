@@ -385,6 +385,17 @@ public abstract class UserServiceManager {
     public void onUserServiceRecordRemoved(UserServiceRecord record) {
     }
 
+    public void removeUserServicesForPackage(String packageName, int userId) {
+        String prefix = userId + ":" + packageName + ":";
+        synchronized (this) {
+            List<UserServiceRecord> records = new ArrayList<>();
+            for (Map.Entry<String, UserServiceRecord> entry : userServiceRecords.entrySet()) {
+                if (entry.getKey().startsWith(prefix)) records.add(entry.getValue());
+            }
+            for (UserServiceRecord record : records) removeUserServiceLocked(record);
+        }
+    }
+
     public void removeUserServicesForPackage(String packageName) {
         List<UserServiceRecord> list = packageUserServiceRecords.remove(packageName);
         if (list != null) {
