@@ -23,18 +23,20 @@ final class SheveryServiceConnection extends IShizukuServiceConnection.Stub {
     // application code while holding this lock.
     private static final Object LOCK = SheveryServiceConnections.class;
 
-    final Pair<ComponentName, String> key;
+    final Pair<String, String> key;
+    final int version;
     private final Map<ServiceConnection, Subscription> listeners = new IdentityHashMap<>();
     private Link current;
     private boolean closed;
 
-    SheveryServiceConnection(Pair<ComponentName, String> key) {
+    SheveryServiceConnection(Pair<String, String> key, int version) {
         this.key = key;
+        this.version = version;
     }
 
     // Called under LOCK. Concurrent requests for the same listener share one registration.
-    Subscription subscribe(ServiceConnection listener) {
-        Subscription subscription = listeners.computeIfAbsent(listener, Subscription::new);
+    Subscription subscribe(ServiceConnection listener, ComponentName component) {
+        Subscription subscription = listeners.computeIfAbsent(listener, ignored -> new Subscription(listener, component));
         subscription.pending++;
         return subscription;
     }
@@ -42,12 +44,14 @@ final class SheveryServiceConnection extends IShizukuServiceConnection.Stub {
     final class Subscription {
         final SheveryServiceConnection connection = SheveryServiceConnection.this;
         private final ServiceConnection listener;
+        private final ComponentName component;
         private int pending;
         private boolean accepted;
         private Link scheduled;
 
-        Subscription(ServiceConnection listener) {
+        Subscription(ServiceConnection listener, ComponentName component) {
             this.listener = listener;
+            this.component = component;
         }
 
         void finish(boolean success) {
@@ -74,7 +78,7 @@ final class SheveryServiceConnection extends IShizukuServiceConnection.Stub {
                 synchronized (LOCK) {
                     if (current != link || listeners.get(listener) != this) return;
                 }
-                listener.onServiceConnected(key.first, link.binder);
+                listener.onServiceConnected(component, link.binder);
             });
         }
     }
@@ -169,8 +173,8 @@ final class SheveryServiceConnection extends IShizukuServiceConnection.Stub {
         Link detached = current;
         current = null;
         if (notify) {
-            for (ServiceConnection listener : listeners.keySet()) {
-                MAIN_HANDLER.post(() -> listener.onServiceDisconnected(key.first));
+            for (Subscription subscription : listeners.values()) {
+                MAIN_HANDLER.post(() -> subscription.listener.onServiceDisconnected(subscription.component));
             }
         }
         listeners.clear();

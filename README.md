@@ -154,7 +154,11 @@ lifecycleScope.launch {
 Import the extensions from `com.hamondev.shevery.api.flow`. The caller owns
 the coroutine scope. Cancelling a wait closes its observer but does not cancel an
 already running Binder transaction. Reconnect attempts are bounded, and no command
-or UserService operation is automatically replayed.
+or UserService operation is automatically replayed. UserService identity remains
+package plus an explicit stable tag (or the class name when omitted), scoped to
+the Android user on the server. Use distinct tags for distinct services. A
+version upgrade rotates the local callback so the previous service cannot
+disconnect the replacement.
 
 `SheverySystemProperties.getAll(keys, cancellation)` reads up to 32 ordered properties
 using one negotiated read-only transaction. Older servers use individual reads.

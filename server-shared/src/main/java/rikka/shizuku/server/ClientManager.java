@@ -116,12 +116,23 @@ public class ClientManager<ConfigMgr extends ConfigManager> {
     public List<ClientRecord> updatePermissionPolicy(int uid, List<String> packages,
                                                      boolean allowed, int capabilities,
                                                      boolean persist) {
-        if (allowed && (packages == null || packages.isEmpty()))
+        return updatePermissionPolicy(uid, packages, allowed, capabilities,
+                persist ? ConfigManager.MASK_PERMISSION : 0,
+                allowed ? ConfigManager.FLAG_ALLOWED : ConfigManager.FLAG_DENIED);
+    }
+
+    /** Preserve the manager's exact permission flags, including reset-to-ASK (zero). */
+    public List<ClientRecord> updatePermissionPolicy(int uid, List<String> packages,
+                                                     boolean allowed, int capabilities,
+                                                     int permissionMask, int permissionValue) {
+        if ((permissionMask & ~ConfigManager.MASK_PERMISSION) != 0)
+            throw new IllegalArgumentException("Not a permission mask");
+        if ((allowed || (permissionMask & permissionValue & ConfigManager.FLAG_ALLOWED) != 0)
+                && (packages == null || packages.isEmpty()))
             throw new SecurityException("Cannot grant permission without verified packages");
         synchronized (clientRecords) {
-            if (persist) {
-                configManager.update(uid, packages, ConfigManager.MASK_PERMISSION,
-                        allowed ? ConfigManager.FLAG_ALLOWED : ConfigManager.FLAG_DENIED);
+            if (permissionMask != 0) {
+                configManager.update(uid, packages, permissionMask, permissionValue);
             }
             permissionRevision++;
             List<ClientRecord> affected = new ArrayList<>();

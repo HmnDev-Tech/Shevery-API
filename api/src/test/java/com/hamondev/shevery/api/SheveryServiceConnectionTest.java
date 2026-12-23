@@ -81,11 +81,28 @@ public class SheveryServiceConnectionTest {
     }
 
     @Test
-    public void equalTagsDoNotMergeDistinctComponents() {
+    public void tagsAreScopedToPackageAndClassNamesAreUsedWithoutTags() {
         SheveryServiceConnection first = attach(args, listener);
         assertNotSame(first, attach(args("client.b", "Service"), listener));
-        assertNotSame(first, attach(args("client.a", "Other"), listener));
+        assertSame(first, attach(args("client.a", "Other"), listener));
+        assertNotSame(attach(new SheveryPrivilege.UserServiceArgs(new ComponentName("client.a", "Service")), listener),
+                attach(new SheveryPrivilege.UserServiceArgs(new ComponentName("client.a", "Other")), listener));
         assertSame(first, attach(args("client.a", "Service"), new Listener()));
+    }
+
+    @Test
+    public void versionUpgradeDoesNotReuseOldDeathCallback() {
+        SheveryServiceConnection old = attach(args, listener);
+        old.connected(new TrackedBinder());
+        SheveryPrivilege.UserServiceArgs upgraded = args("client.a", "Service").version(2);
+        SheveryServiceConnection current = attach(upgraded, listener);
+        assertNotSame(old, current);
+        old.died();
+        TrackedBinder binder = new TrackedBinder();
+        current.connected(binder);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertSame(current, SheveryServiceConnections.find(upgraded));
+        assertSame(binder, listener.events.get(listener.events.size() - 1));
     }
 
     @Test

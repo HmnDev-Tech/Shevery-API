@@ -256,6 +256,11 @@ public final class SheveryPrivilege {
         final IBinder target;
         final IShizukuService service;
         final long start = System.nanoTime();
+        // A permission callback may arrive while an attach reply is still in transit.
+        // Accessed only under LOCK; do not allow the older attach snapshot to overwrite it.
+        Boolean pendingGrant;
+        int pendingCapabilities;
+        int pendingRequestCode;
 
         Link(IBinder target) {
             this.target = target;
@@ -285,8 +290,17 @@ public final class SheveryPrivilege {
                 MAIN_HANDLER.removeCallbacks(this);
                 State state = data != null && data.getBoolean(BIND_APPLICATION_PERMISSION_GRANTED)
                         ? State.CONNECTED : State.PERMISSION_REQUIRED;
-                publish(new Snapshot(state, snapshot.generation, this, data, legacy));
+                Snapshot ready = new Snapshot(state, snapshot.generation, this, data, legacy);
+                if (pendingGrant != null) {
+                    ready = new Snapshot(ready, pendingGrant, pendingCapabilities);
+                }
+                publish(ready);
                 dispatchBinderReceived();
+                if (pendingGrant != null) {
+                    dispatchPermissionResult(pendingRequestCode, pendingGrant
+                            ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED);
+                    pendingGrant = null;
+                }
             }
         }
 
@@ -294,7 +308,14 @@ public final class SheveryPrivilege {
             boolean granted = data != null && data.getBoolean(REQUEST_PERMISSION_REPLY_ALLOWED);
             int mask = granted ? data.getInt(SheveryApiConstants.REQUEST_PERMISSION_REPLY_CAPABILITIES) : 0;
             synchronized (LOCK) {
-                if (snapshot.link != this || !snapshot.isReady()) return;
+                if (snapshot.link != this) return;
+                if (snapshot.state == State.HANDSHAKING) {
+                    pendingGrant = granted;
+                    pendingCapabilities = mask;
+                    pendingRequestCode = code;
+                    return;
+                }
+                if (!snapshot.isReady()) return;
                 publish(new Snapshot(snapshot, granted, mask));
                 dispatchPermissionResult(code, granted ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED);
             }
@@ -841,7 +862,7 @@ public final class SheveryPrivilege {
         synchronized (LOCK) {
             target = requireService();
             protocol = snapshot.protocol;
-            subscription = SheveryServiceConnections.register(args, Objects.requireNonNull(conn));
+            subscription = SheveryServiceConnections.register(args, Objects.requireNonNull(conn), peek);
         }
         boolean accepted = false;
         try {

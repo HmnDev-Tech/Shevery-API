@@ -133,6 +133,16 @@ public class SheveryHandshakeTest {
     }
 
     @Test
+    public void revokeDuringHandshakeOverridesOlderAttachGrant() throws Exception {
+        Endpoint endpoint = new Endpoint();
+        SheveryPrivilege.onBinderReceived(endpoint, PACKAGE);
+        endpoint.callback.dispatchRequestPermissionResult(-1, new Bundle());
+        endpoint.callback.bindApplication(handshake(true));
+        assertEquals(PERMISSION_REQUIRED, SheveryPrivilege.snapshot().state);
+        assertEquals(0, SheveryPrivilege.getCapabilities());
+    }
+
+    @Test
     public void filtersUnknownAndUnsupportedBitsAndClearsOnDenial() throws Exception {
         Endpoint endpoint = new Endpoint();
         SheveryPrivilege.onBinderReceived(endpoint, PACKAGE);
