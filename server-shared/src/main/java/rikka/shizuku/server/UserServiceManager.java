@@ -159,18 +159,10 @@ public abstract class UserServiceManager {
         synchronized (this) {
             UserServiceRecord record = getUserServiceRecordLocked(key);
             if (noCreate) {
-                if (record != null) {
+                if (record != null && record.service != null && record.service.pingBinder()) {
                     record.callbacks.register(conn);
-
-                    if (record.service != null && record.service.pingBinder()) {
-                        record.broadcastBinderReceived();
-
-                        if (callingApiVersion >= 13) {
-                            return record.versionCode;
-                        } else {
-                            return 0;
-                        }
-                    }
+                    record.broadcastBinderReceived();
+                    return callingApiVersion >= 13 ? record.versionCode : 0;
                 }
 
                 if (callingApiVersion >= 13) {
@@ -391,6 +383,17 @@ public abstract class UserServiceManager {
     }
 
     public void onUserServiceRecordRemoved(UserServiceRecord record) {
+    }
+
+    public void removeUserServicesForPackage(String packageName, int userId) {
+        String prefix = userId + ":" + packageName + ":";
+        synchronized (this) {
+            List<UserServiceRecord> records = new ArrayList<>();
+            for (Map.Entry<String, UserServiceRecord> entry : userServiceRecords.entrySet()) {
+                if (entry.getKey().startsWith(prefix)) records.add(entry.getValue());
+            }
+            for (UserServiceRecord record : records) removeUserServiceLocked(record);
+        }
     }
 
     public void removeUserServicesForPackage(String packageName) {

@@ -11,7 +11,7 @@
 
 ### Key Capabilities & Hardening
 
-- **Fast-Pull Binder Acquisition (`SheveryPrivilege.connectFast(context)`)**: Unlike legacy Shizuku clients that passively wait for `IActivityManager` process/UID observers and retry backoffs, `SheveryProvider` and `SheveryPrivilege.connectFast(context)` pull the active server binder directly from `content://com.hamondev.shevery.shevery` (`METHOD_REQUEST_BINDER`) in a single IPC call on startup.
+- **Fast-Pull Binder Acquisition (`SheveryPrivilege.connectFast(context)`)**: Unlike legacy Shizuku clients that passively wait for `IActivityManager` process/UID observers and retry backoffs, `SheveryProvider` and `SheveryPrivilege.connectFast(context)` pull the active server binder directly from `content://com.hamondev.shevery.shevery` (`METHOD_REQUEST_BINDER`) via a provider call. The subsequent attach handshake is asynchronous.
 - **Zero-Stub Raw Parcel Codec (`LegacyParcelCodec`)**: Inspects raw `BUNDLE_MAGIC_NATIVE` (`0x4C444E42`) parcel bytes (including Android 13+ lazy parcelables) before `BaseBundle.unparcel()` is triggered, preventing `ClassNotFoundException` / `BadParcelableException` across isolated classloaders.
 - **One-Shot Fast Execution (`SheveryPrivilege.execFast`)**: Executes short-lived commands over a single flat Parcel transaction (`BINDER_TRANSACTION_execFast`) with bounded output (`256 KB` max per stream) and configurable timeout (`30s` default) without spawning 3 separate `ParcelFileDescriptor` pipe transfer threads.
 - **Fine-Grained Capability Bitmasks (`CAP_*`)**: Supports per-capability enforcement and inspection (`CAP_SHELL_EXEC`, `CAP_BINDER_PROXY`, `CAP_USER_SERVICE`, `CAP_SYSTEM_PROPS`).
@@ -42,8 +42,8 @@ Then add the dependencies in your module's `build.gradle` (or `build.gradle.kts`
 
 ```groovy
 dependencies {
-    implementation "com.hamondev.shevery.api:api:14.6.5"
-    implementation "com.hamondev.shevery.api:provider:14.6.5"
+    implementation "com.hamondev.shevery.api:api:14.6.4"
+    implementation "com.hamondev.shevery.api:provider:14.6.4"
 }
 ```
 
@@ -62,36 +62,43 @@ dependencies {
 </application>
 ```
 
-### 3. Acquire Binder, Check Capabilities & Execute Commands
+### 3. Acquire Binder, Check Capabilities & Execute Commands (14.7 candidate)
 
 ```java
 import android.content.pm.PackageManager;
 import com.hamondev.shevery.api.SheveryApiConstants;
 import com.hamondev.shevery.api.SheveryPrivilege;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
 
     private static final int REQ_CODE_SHEVERY = 100;
+    private final ExecutorService ipc = Executors.newSingleThreadExecutor();
 
     private final SheveryPrivilege.OnPermissionResultListener permListener =
             (requestCode, grantResult) -> {
-                if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                    runPrivilegedTask();
+                if (requestCode == REQ_CODE_SHEVERY &&
+                        grantResult == PackageManager.PERMISSION_GRANTED) {
+                    ipc.execute(this::runPrivilegedTask);
                 }
             };
+
+    private final SheveryPrivilege.OnBinderReceivedListener readyListener = () ->
+            ipc.execute(() -> {
+                if (SheveryPrivilege.isGranted()) {
+                    runPrivilegedTask();
+                } else {
+                    SheveryPrivilege.requestPermission(REQ_CODE_SHEVERY);
+                }
+            });
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // Fast-pull binder immediately if not already attached
-        SheveryPrivilege.connectFast(this);
         SheveryPrivilege.addPermissionResultListener(permListener);
-
-        if (SheveryPrivilege.isGranted()) {
-            runPrivilegedTask();
-        } else {
-            SheveryPrivilege.requestPermission(REQ_CODE_SHEVERY);
-        }
+        SheveryPrivilege.addBinderReceivedListenerSticky(readyListener);
+        SheveryPrivilege.connectAsync(this);
     }
 
     private void runPrivilegedTask() {
@@ -106,6 +113,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         SheveryPrivilege.removePermissionResultListener(permListener);
+        SheveryPrivilege.removeBinderReceivedListener(readyListener);
+        ipc.shutdownNow();
         super.onDestroy();
     }
 }
@@ -117,6 +126,51 @@ public class MainActivity extends Activity {
 IBinder rawBinder = SheveryPrivilege.getSystemService("package");
 IPackageManager pm = IPackageManager.Stub.asInterface(rawBinder);
 ```
+
+## Next SDK candidate (14.7.0)
+
+The published stable coordinates above remain 14.6.4 until the next release is verified.
+The candidate introduces a single connection snapshot shared by both Java facades.
+Observe state changes with `SheveryPrivilege.observe()` and close the subscription when
+the owner is destroyed. `connectFast()` reports success only after the handshake.
+Use `connectAsync()` plus a sticky listener for non-blocking initialization.
+Run command execution, permission queries, and other synchronous IPC off the main thread.
+
+Capability bits are observations from the last server callback, and do not authorize
+operations. Unknown capabilities are masked. Servers that omit the capability field
+are treated conservatively. `hasAllCapabilities()` requires a nonzero mask.
+The server continues to enforce privileges on every operation.
+
+| Client | Server | Behavior |
+|---|---|---|
+| 14.7 candidate | 14.7 server | Shared session, capability negotiation, batched property reads |
+| 14.7 candidate | Earlier Shevery | Compatible attach and individual property reads |
+| Earlier client | 14.7 server | Existing AIDL descriptors and transaction IDs retained |
+
+Optional Kotlin module `com.hamondev.shevery.api:flow:14.7.0` (candidate):
+
+```kotlin
+val state = lifecycleScope.connectionState()
+lifecycleScope.launch {
+    val snapshot = applicationContext.awaitReady(timeoutMillis = 10_000)
+    // A ready transport can still require permission.
+}
+```
+
+Import the extensions from `com.hamondev.shevery.api.flow`. The caller owns
+the coroutine scope. Cancelling a wait closes its observer but does not cancel an
+already running Binder transaction. Reconnect attempts are bounded, and no command
+or UserService operation is automatically replayed. UserService identity remains
+package plus an explicit stable tag (or the class name when omitted), scoped to
+the Android user on the server. Use distinct tags for distinct services. A
+version upgrade rotates the local callback so the previous service cannot
+disconnect the replacement.
+
+`SheverySystemProperties.getAll(keys, cancellation)` reads up to 32 ordered properties
+using one negotiated read-only transaction. Older servers use individual reads.
+Cancellation discards the result or prevents further fallback reads. A batch is not
+atomic, and any failed read fails the call. Java callers can continue to use the
+existing single-property methods.
 
 ## Github Workflows
 

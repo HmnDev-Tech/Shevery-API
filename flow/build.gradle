@@ -1,0 +1,24 @@
+plugins {
+    id('com.android.library')
+}
+
+android {
+    namespace 'com.hamondev.shevery.api.flow'
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
+
+dependencies {
+    api project(':api')
+    api 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.18'
+}
+
+ext {
+    publishLibrary = true
+    POM_NAME = "Shevery API - flow"
+    POM_DESCRIPTION = "Coroutine connection state and cancellable handshake waits for Shevery."
+}

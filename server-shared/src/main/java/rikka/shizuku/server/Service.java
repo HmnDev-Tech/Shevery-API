@@ -16,11 +16,8 @@ import androidx.annotation.Nullable;
 
 import com.hamondev.shevery.api.SheveryApiConstants;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -208,15 +205,11 @@ public abstract class Service<
 
         Parcel newData = Parcel.obtain();
         try {
-            try {
-                newData.appendFrom(data, data.dataPosition(), data.dataAvail());
-            } catch (Throwable tr) {
-                LOGGER.w(tr, "appendFrom");
-                return;
-            }
+            newData.appendFrom(data, data.dataPosition(), data.dataAvail());
             long id = Binder.clearCallingIdentity();
             try {
-                targetBinder.transact(targetCode, newData, reply, targetFlags);
+                if (!targetBinder.transact(targetCode, newData, reply, targetFlags))
+                    throw new UnsupportedOperationException("Target rejected transaction");
             } finally {
                 Binder.restoreCallingIdentity(id);
             }
@@ -339,6 +332,8 @@ public abstract class Service<
             return true;
         }
 
+        ClientRecord record = clientManager.findClient(callingUid, callingPid);
+        if (checkCallerPermission("checkSelfPermission", callingUid, callingPid, record)) return true;
         return clientManager.requireClient(callingUid, callingPid).allowed;
     }
 
@@ -355,13 +350,13 @@ public abstract class Service<
         ClientRecord clientRecord = clientManager.requireClient(callingUid, callingPid);
 
         if (clientRecord.allowed) {
-            clientRecord.dispatchRequestPermissionResult(requestCode, true);
+            clientRecord.notifyPermissionResult(requestCode);
             return;
         }
 
         ConfigPackageEntry entry = configManager.find(callingUid);
         if (entry != null && entry.isDenied()) {
-            clientRecord.dispatchRequestPermissionResult(requestCode, false);
+            clientRecord.notifyPermissionResult(requestCode);
             return;
         }
 
@@ -421,8 +416,7 @@ public abstract class Service<
         String[] finalEnv = normalizeEnvironment(env);
         File workingDir = dir != null ? new File(dir) : null;
 
-        LOGGER.d("newProcess: uid=%d, cmd=%s, env=%s, dir=%s",
-                Binder.getCallingUid(), Arrays.toString(cmd), Arrays.toString(finalEnv), dir);
+        LOGGER.d("newProcess: uid=%d", Binder.getCallingUid());
 
         java.lang.Process process;
         try {
@@ -460,99 +454,30 @@ public abstract class Service<
         String[] finalEnv = normalizeEnvironment(env);
         File workingDir = dir != null ? new File(dir) : null;
 
-        java.lang.Process process;
-        try {
-            process = Runtime.getRuntime().exec(cmd, finalEnv, workingDir);
-        } catch (IOException e) {
-            throw new IllegalStateException(e.getMessage());
-        }
-
-        try {
-            process.getOutputStream().close();
-        } catch (IOException ignored) {
-        }
-
-        final ByteArrayOutputStream stdoutBuf = new ByteArrayOutputStream();
-        final ByteArrayOutputStream stderrBuf = new ByteArrayOutputStream();
-
-        Thread outReader = new Thread(() -> drainBounded(process.getInputStream(), stdoutBuf), "shevery-exec-out");
-        Thread errReader = new Thread(() -> drainBounded(process.getErrorStream(), stderrBuf), "shevery-exec-err");
-        outReader.setDaemon(true);
-        errReader.setDaemon(true);
-        outReader.start();
-        errReader.start();
-
-        boolean timedOut = false;
-        int exitCode = -1;
-        try {
+        try (CommandCapture command = CommandCapture.start(cmd, finalEnv, workingDir,
+                SheveryApiConstants.EXEC_FAST_MAX_OUTPUT_BYTES)) {
+            Process process = command.process;
+            boolean exited;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (!process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
-                    timedOut = true;
-                    process.destroyForcibly();
-                } else {
-                    exitCode = process.exitValue();
-                }
+                exited = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
+                if (!exited) process.destroyForcibly();
             } else {
-                long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
-                while (true) {
-                    try {
-                        exitCode = process.exitValue();
-                        break;
-                    } catch (IllegalThreadStateException ex) {
-                        if (System.nanoTime() >= deadline) {
-                            timedOut = true;
-                            process.destroy();
-                            break;
-                        }
-                        Thread.sleep(25);
-                    }
-                }
+                exited = command.waitForLegacy(timeoutMs);
+                if (!exited) process.destroy();
             }
-            if (timedOut) {
-                // Force-close the pipes so readers blocked on child processes that inherited
-                // stdout/stderr are released. Adapted from Porter API.
-                try {
-                    process.getInputStream().close();
-                } catch (IOException ignored) {
-                }
-                try {
-                    process.getErrorStream().close();
-                } catch (IOException ignored) {
-                }
+            if (exited) command.awaitOutput();
+            if (reply != null) {
+                reply.writeNoException();
+                reply.writeInt(exited ? process.exitValue() : -1);
+                reply.writeInt(exited ? 0 : 1);
+                reply.writeByteArray(command.stdout.toByteArray());
+                reply.writeByteArray(command.stderr.toByteArray());
             }
-            outReader.join(1000);
-            errReader.join(1000);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            process.destroy();
             throw new IllegalStateException("Interrupted while waiting for process", e);
-        }
-
-        if (reply != null) {
-            reply.writeNoException();
-            reply.writeInt(exitCode);
-            reply.writeInt(timedOut ? 1 : 0);
-            reply.writeByteArray(stdoutBuf.toByteArray());
-            reply.writeByteArray(stderrBuf.toByteArray());
-        }
-    }
-
-    private static void drainBounded(@NonNull InputStream in, @NonNull ByteArrayOutputStream out) {
-        byte[] buf = new byte[8192];
-        int remaining = SheveryApiConstants.EXEC_FAST_MAX_OUTPUT_BYTES;
-        try (InputStream stream = in) {
-            int n;
-            while ((n = stream.read(buf)) > 0) {
-                int toWrite = Math.min(n, remaining);
-                if (toWrite > 0) {
-                    out.write(buf, 0, toWrite);
-                    remaining -= toWrite;
-                }
-                if (remaining <= 0) {
-                    break;
-                }
-            }
-        } catch (IOException ignored) {
+        } catch (IOException e) {
+            throw new IllegalStateException(e.getMessage());
         }
     }
 
@@ -565,7 +490,30 @@ public abstract class Service<
             return true;
         } else if (code == SheveryApiConstants.BINDER_TRANSACTION_execFast) {
             data.enforceInterface(SheveryApiConstants.BINDER_DESCRIPTOR);
+            if (reply == null || (flags & IBinder.FLAG_ONEWAY) != 0)
+                throw new IllegalArgumentException("execFast requires a synchronous reply");
             execFast(data, reply);
+            return true;
+        } else if (code == SheveryApiConstants.BINDER_TRANSACTION_readProperties) {
+            data.enforceInterface(SheveryApiConstants.BINDER_DESCRIPTOR);
+            if (reply == null || (flags & IBinder.FLAG_ONEWAY) != 0)
+                throw new IllegalArgumentException("Batch requires a synchronous reply");
+            enforceCallingCapability("getSystemProperty", SheveryApiConstants.CAP_SYSTEM_PROPS);
+            int count = data.readInt();
+            if (count <= 0 || count > SheveryApiConstants.MAX_BATCH_PROPERTIES)
+                throw new IllegalArgumentException("Invalid batch size");
+            String[] keys = new String[count];
+            for (int i = 0; i < count; i++) {
+                keys[i] = data.readString();
+                if (keys[i] == null || keys[i].isEmpty() ||
+                        keys[i].length() > SheveryApiConstants.MAX_PROPERTY_KEY_LENGTH)
+                    throw new IllegalArgumentException("Invalid property key");
+            }
+            if (data.dataAvail() != 0) throw new IllegalArgumentException("Unexpected batch data");
+            String[] values = new String[count];
+            for (int i = 0; i < count; i++) values[i] = getSystemProperty(keys[i], null);
+            reply.writeNoException();
+            reply.writeStringArray(values);
             return true;
         } else if (code == 14 /* attachApplication <= v12 */) {
             data.enforceInterface(ShizukuApiConstants.BINDER_DESCRIPTOR);

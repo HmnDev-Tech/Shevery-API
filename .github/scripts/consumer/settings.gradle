@@ -1,0 +1,21 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+def sdkRepository = providers.gradleProperty("sdkRepo").get()
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        exclusiveContent {
+            forRepository {
+                maven { url = uri(sdkRepository) }
+            }
+            filter { includeGroup("com.hamondev.shevery.api") }
+        }
+    }
+}
+rootProject.name = "shevery-consumer"

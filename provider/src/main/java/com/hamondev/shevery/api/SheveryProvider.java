@@ -133,7 +133,7 @@ public class SheveryProvider extends ContentProvider {
         final Context ctx = getContext();
         if (ctx != null && !MANAGER_APPLICATION_ID.equals(ctx.getPackageName())) {
             try {
-                SheveryPrivilege.connectFast(ctx);
+                SheveryPrivilege.connectAsync(ctx);
             } catch (Throwable ignored) {
             }
         }
@@ -188,9 +188,6 @@ public class SheveryProvider extends ContentProvider {
     }
 
     private void handleSendBinder(@NonNull Bundle extras) {
-        if (SheveryPrivilege.pingBinder()) {
-            return;
-        }
         IBinder receivedBinder = LegacyParcelCodec.extractBinderFromBundle(extras);
         if (receivedBinder == null) {
             extras.setClassLoader(BinderContainer.class.getClassLoader());

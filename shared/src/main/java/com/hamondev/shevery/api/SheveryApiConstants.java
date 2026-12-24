@@ -17,12 +17,17 @@ public final class SheveryApiConstants {
     }
 
     public static final int SERVER_VERSION = 14;
-    public static final int SERVER_PATCH_VERSION = 6;
+    public static final int SERVER_PATCH_VERSION = 7;
 
     // Binder interface & custom transactions
     public static final String BINDER_DESCRIPTOR = "moe.shizuku.server.IShizukuService";
     public static final int BINDER_TRANSACTION_transact = 1;
     public static final int BINDER_TRANSACTION_execFast = 20001;
+    public static final int BINDER_TRANSACTION_readProperties = 20002;
+    public static final int MAX_BATCH_PROPERTIES = 32;
+    public static final int MAX_PROPERTY_KEY_LENGTH = 256;
+    public static final String BIND_APPLICATION_FEATURES = "shevery:features";
+    public static final int FEATURE_BATCH_PROPERTIES = 1;
 
     // Bounds for fast one-shot command execution (adapted from Nightzuku API)
     public static final int EXEC_FAST_MAX_OUTPUT_BYTES = 256 * 1024;
@@ -80,6 +85,7 @@ public final class SheveryApiConstants {
 
     // Attach application channel & capability negotiation
     public static final String ATTACH_APPLICATION_CLIENT_CHANNEL = "shevery:attach-client-channel";
+    public static final String BIND_APPLICATION_SUPPORTED_CAPABILITIES = "shevery:supported-capabilities";
     public static final String BIND_APPLICATION_CAPABILITIES = "shevery:attach-reply-capabilities";
     public static final String REQUEST_PERMISSION_REPLY_CAPABILITIES = "shevery:request-permission-reply-capabilities";
     public static final String CHANNEL_SHEVERY_NATIVE = "shevery_native";

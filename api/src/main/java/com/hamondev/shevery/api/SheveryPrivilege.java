@@ -37,7 +37,6 @@ import java.util.concurrent.CopyOnWriteArraySet;
 import moe.shizuku.api.BinderContainer;
 import moe.shizuku.server.IShizukuApplication;
 import moe.shizuku.server.IShizukuService;
-import rikka.shizuku.Shizuku;
 import rikka.shizuku.ShizukuApiConstants;
 import rikka.shizuku.SystemServiceHelper;
 
@@ -63,18 +62,6 @@ public final class SheveryPrivilege {
 
     private static final String TAG = "SheveryPrivilege";
     private static final int TRANSACTION_attachApplication_v13 = 18;
-
-    private static volatile IBinder binder;
-    private static volatile IShizukuService service;
-
-    private static volatile int serverUid = -1;
-    private static volatile int serverApiVersion = -1;
-    private static volatile int serverPatchVersion = -1;
-    private static volatile String serverContext = null;
-    private static volatile boolean permissionGranted = false;
-    private static volatile boolean shouldShowRequestPermissionRationale = false;
-    private static volatile int capabilitiesMask = 0;
-    private static volatile boolean binderReady = false;
 
     /**
      * Result of a one-shot command executed via {@link #execFast(String[], String[], String, long)}.
@@ -165,77 +152,231 @@ public final class SheveryPrivilege {
     private static final CopyOnWriteArraySet<ListenerEntry<OnPermissionResultListener>> PERMISSION_LISTENERS = new CopyOnWriteArraySet<>();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
-    private static final IShizukuApplication SHEVERY_APPLICATION = new IShizukuApplication.Stub() {
-
-        @Override
-        public void bindApplication(Bundle data) {
-            if (data == null) {
-                return;
-            }
-            serverUid = data.getInt(BIND_APPLICATION_SERVER_UID, -1);
-            serverApiVersion = data.getInt(BIND_APPLICATION_SERVER_VERSION, -1);
-            serverPatchVersion = data.getInt(BIND_APPLICATION_SERVER_PATCH_VERSION, -1);
-            serverContext = data.getString(BIND_APPLICATION_SERVER_SECONTEXT);
-            permissionGranted = data.getBoolean(BIND_APPLICATION_PERMISSION_GRANTED, false);
-            shouldShowRequestPermissionRationale = data.getBoolean(BIND_APPLICATION_SHOULD_SHOW_REQUEST_PERMISSION_RATIONALE, false);
-            int defaultCaps = permissionGranted ? SheveryApiConstants.DEFAULT_CAPABILITIES : 0;
-            capabilitiesMask = data.getInt(SheveryApiConstants.BIND_APPLICATION_CAPABILITIES, defaultCaps);
-
-            binderReady = true;
-            Shizuku.syncFromShevery(
-                    binder,
-                    serverUid,
-                    serverApiVersion,
-                    serverPatchVersion,
-                    serverContext,
-                    permissionGranted,
-                    shouldShowRequestPermissionRationale
-            );
-            dispatchBinderReceived();
-        }
-
-        @Override
-        public void dispatchRequestPermissionResult(int requestCode, Bundle data) {
-            boolean allowed = data != null && data.getBoolean(REQUEST_PERMISSION_REPLY_ALLOWED, false);
-            permissionGranted = allowed;
-            if (allowed) {
-                shouldShowRequestPermissionRationale = false;
-                capabilitiesMask = data.getInt(
-                        SheveryApiConstants.REQUEST_PERMISSION_REPLY_CAPABILITIES,
-                        SheveryApiConstants.DEFAULT_CAPABILITIES
-                );
-            } else {
-                capabilitiesMask = 0;
-            }
-            int result = allowed ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED;
-            Shizuku.syncPermissionResultFromShevery(requestCode, allowed);
-            dispatchPermissionResult(requestCode, result);
-        }
-
-        @Override
-        public void showPermissionConfirmation(int requestUid, int requestPid, String requestPackageName, int requestCode) {
-        }
-    };
-
-    private static final IBinder.DeathRecipient DEATH_RECIPIENT = () -> {
-        binderReady = false;
-        onBinderReceived(null, null);
-    };
-
-    private SheveryPrivilege() {
+    public enum State {
+        DISCONNECTED, CONNECTING, HANDSHAKING, CONNECTED, RECONNECTING, PERMISSION_REQUIRED, UNAVAILABLE
     }
 
-    /**
-     * Fast-path pull acquisition: queries Shevery Manager's provider directly to obtain the
-     * active server binder immediately without waiting for server-side process observers.
-     *
-     * @param context Application or Activity context
-     * @return {@code true} if a live binder is already attached or was pulled immediately
-     */
-    public static boolean connectFast(@NonNull Context context) {
-        if (pingBinder()) {
-            return true;
+    /** Local observations only. Each privileged operation is authorized again by the server. */
+    public static final class Snapshot {
+        public final State state;
+        public final long generation;
+        public final int uid, protocol, patch, capabilities, supportedCapabilities, features;
+        public final long handshakeNanos;
+        public final boolean legacy;
+        private final String context;
+        private final boolean rationale;
+        private final Link link;
+
+        private Snapshot(State state, long generation, Link link, Bundle reply, boolean legacy) {
+            this.state = state;
+            this.generation = generation;
+            this.link = link;
+            this.legacy = legacy;
+            uid = reply == null ? -1 : reply.getInt(BIND_APPLICATION_SERVER_UID, -1);
+            protocol = reply == null ? -1 : reply.getInt(BIND_APPLICATION_SERVER_VERSION, -1);
+            patch = reply == null ? -1 : reply.getInt(BIND_APPLICATION_SERVER_PATCH_VERSION, -1);
+            context = reply == null ? null : reply.getString(BIND_APPLICATION_SERVER_SECONTEXT);
+            rationale = reply != null && reply.getBoolean(BIND_APPLICATION_SHOULD_SHOW_REQUEST_PERMISSION_RATIONALE);
+            supportedCapabilities = reply == null ? 0 :
+                    reply.getInt(SheveryApiConstants.BIND_APPLICATION_SUPPORTED_CAPABILITIES,
+                            reply.containsKey(SheveryApiConstants.BIND_APPLICATION_CAPABILITIES)
+                                    ? SheveryApiConstants.MASK_CAPABILITIES : 0)
+                            & SheveryApiConstants.MASK_CAPABILITIES;
+            features = reply == null ? 0 : reply.getInt(SheveryApiConstants.BIND_APPLICATION_FEATURES)
+                    & SheveryApiConstants.FEATURE_BATCH_PROPERTIES;
+            capabilities = state == State.CONNECTED && reply != null
+                    ? reply.getInt(SheveryApiConstants.BIND_APPLICATION_CAPABILITIES) & supportedCapabilities : 0;
+            handshakeNanos = link == null || !isReady() ? 0 : System.nanoTime() - link.start;
         }
+
+        private Snapshot(Snapshot previous, boolean granted, int mask) {
+            state = granted ? State.CONNECTED : State.PERMISSION_REQUIRED;
+            link = previous.link;
+            generation = previous.generation;
+            uid = previous.uid;
+            protocol = previous.protocol;
+            patch = previous.patch;
+            context = previous.context;
+            legacy = previous.legacy;
+            rationale = !granted && previous.rationale;
+            supportedCapabilities = previous.supportedCapabilities;
+            features = previous.features;
+            capabilities = granted ? mask & supportedCapabilities : 0;
+            handshakeNanos = previous.handshakeNanos;
+        }
+
+        /** Permission may still be required after transport setup. */
+        public boolean isReady() {
+            return state == State.CONNECTED || state == State.PERMISSION_REQUIRED;
+        }
+    }
+
+    private static final Object LOCK = new Object();
+    private static volatile Snapshot snapshot = new Snapshot(State.DISCONNECTED, 0, null, null, false);
+    private static final java.util.concurrent.ScheduledExecutorService CONNECTOR =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "Shevery-connect"));
+    private static final java.util.concurrent.atomic.AtomicBoolean pending = new java.util.concurrent.atomic.AtomicBoolean();
+
+    private static volatile Context reconnectContext;
+    private static final int MAX_RECONNECT_ATTEMPTS = 4;
+    private static void reconnect(long generation, int attempt) {
+        if (reconnectContext == null || attempt >= MAX_RECONNECT_ATTEMPTS) return;
+        long delay = (250L << attempt) + java.util.concurrent.ThreadLocalRandom.current().nextLong(125);
+        CONNECTOR.schedule(() -> {
+            Snapshot current = snapshot;
+            if (current.generation != generation || current.isReady() || current.link != null) return;
+            Context context = reconnectContext;
+            if (context == null) return;
+            connectFast(context);
+            current = snapshot;
+            if (current.generation == generation && current.state == State.UNAVAILABLE)
+                reconnect(generation, attempt + 1);
+        }, delay, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    @NonNull
+    public static Snapshot snapshot() {
+        return snapshot;
+    }
+
+    /** Coalesce startup requests without blocking ContentProvider.onCreate. */
+    public static void connectAsync(@NonNull Context context) {
+        Context app = context.getApplicationContext();
+        if (app == null || !pending.compareAndSet(false, true)) return;
+        CONNECTOR.execute(() -> {
+            try {
+                connectFast(app);
+            } finally {
+                pending.set(false);
+            }
+        });
+    }
+
+    private static final class Link extends IShizukuApplication.Stub implements IBinder.DeathRecipient, Runnable {
+        final IBinder target;
+        final IShizukuService service;
+        final long start = System.nanoTime();
+        // A permission callback may arrive while an attach reply is still in transit.
+        // Accessed only under LOCK; do not allow the older attach snapshot to overwrite it.
+        Boolean pendingGrant;
+        int pendingCapabilities;
+        int pendingRequestCode;
+
+        Link(IBinder target) {
+            this.target = target;
+            service = IShizukuService.Stub.asInterface(target);
+        }
+
+        @Override public void binderDied() {
+            if (retire(this, State.DISCONNECTED, false)) reconnect(snapshot.generation, 0);
+        }
+
+        @Override public void run() {
+            retire(this, State.UNAVAILABLE, true);
+        }
+
+        @Override public void bindApplication(Bundle data) {
+            if (data == null || data.getInt(BIND_APPLICATION_SERVER_VERSION, -1) <= 0
+                    || data.getInt(BIND_APPLICATION_SERVER_UID, -1) < 0) {
+                run();
+                return;
+            }
+            complete(data, false);
+        }
+
+        void complete(Bundle data, boolean legacy) {
+            synchronized (LOCK) {
+                if (snapshot.link != this || snapshot.state != State.HANDSHAKING) return;
+                MAIN_HANDLER.removeCallbacks(this);
+                State state = data != null && data.getBoolean(BIND_APPLICATION_PERMISSION_GRANTED)
+                        ? State.CONNECTED : State.PERMISSION_REQUIRED;
+                Snapshot ready = new Snapshot(state, snapshot.generation, this, data, legacy);
+                if (pendingGrant != null) {
+                    ready = new Snapshot(ready, pendingGrant, pendingCapabilities);
+                }
+                publish(ready);
+                dispatchBinderReceived();
+                if (pendingGrant != null) {
+                    dispatchPermissionResult(pendingRequestCode, pendingGrant
+                            ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED);
+                    pendingGrant = null;
+                }
+            }
+        }
+
+        @Override public void dispatchRequestPermissionResult(int code, Bundle data) {
+            boolean granted = data != null && data.getBoolean(REQUEST_PERMISSION_REPLY_ALLOWED);
+            int mask = granted ? data.getInt(SheveryApiConstants.REQUEST_PERMISSION_REPLY_CAPABILITIES) : 0;
+            synchronized (LOCK) {
+                if (snapshot.link != this) return;
+                if (snapshot.state == State.HANDSHAKING) {
+                    pendingGrant = granted;
+                    pendingCapabilities = mask;
+                    pendingRequestCode = code;
+                    return;
+                }
+                if (!snapshot.isReady()) return;
+                publish(new Snapshot(snapshot, granted, mask));
+                dispatchPermissionResult(code, granted ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED);
+            }
+        }
+
+        @Override public void showPermissionConfirmation(int uid, int pid, String pkg, int code) {}
+    }
+
+    private static void unlink(Link link) {
+        MAIN_HANDLER.removeCallbacks(link);
+        try {
+            link.target.unlinkToDeath(link, 0);
+        } catch (java.util.NoSuchElementException ignored) {
+            // Replacement may race with linkToDeath.
+        }
+    }
+
+    private static boolean retire(Link link, State state, boolean onlyPending) {
+        synchronized (LOCK) {
+            if (snapshot.link != link || (onlyPending && snapshot.isReady())) return false;
+            boolean notify = snapshot.isReady();
+            publish(new Snapshot(state, snapshot.generation + 1, null, null, false));
+            if (notify) dispatchBinderDead();
+        }
+        if (link != null) unlink(link);
+        return true;
+    }
+
+    private SheveryPrivilege() {}
+
+    /** Returns true only after attach completes. Use a sticky listener for asynchronous replies. */
+    public static boolean connectFast(@NonNull Context context) {
+        Context app = context.getApplicationContext();
+        if (app != null) reconnectContext = app;
+        Snapshot before = snapshot;
+        if (before.isReady() && before.link.target.isBinderAlive()) return snapshot.generation == before.generation && snapshot.isReady();
+        if (before.link != null) {
+            if (before.link.target.isBinderAlive()) return false;
+            retire(before.link, State.DISCONNECTED, false);
+        }
+        Snapshot attempt;
+        synchronized (LOCK) {
+            if (snapshot.link != null || snapshot.state == State.CONNECTING || snapshot.state == State.RECONNECTING)
+                return snapshot.isReady();
+            attempt = new Snapshot(snapshot.generation == 0 ? State.CONNECTING : State.RECONNECTING,
+                    snapshot.generation, null, null, false);
+            publish(attempt);
+        }
+        try {
+            pull(context, attempt);
+        } finally {
+            synchronized (LOCK) {
+                if (snapshot == attempt)
+                    publish(new Snapshot(State.UNAVAILABLE, attempt.generation, null, null, false));
+            }
+        }
+        Snapshot result = snapshot;
+        return result.isReady() && result.link.target.isBinderAlive();
+    }
+
+    private static void pull(Context context, Snapshot attempt) {
         final String pkg = context.getPackageName();
         final String[] authorities = new String[]{
                 SheveryApiConstants.MANAGER_PROVIDER_AUTHORITY,
@@ -247,6 +388,7 @@ public final class SheveryPrivilege {
             final String expectedPackage = authority.equals(pkg + SheveryApiConstants.PROVIDER_SUFFIX)
                     ? pkg
                     : SheveryApiConstants.MANAGER_APPLICATION_ID;
+            if (snapshot != attempt) return;
             ProviderInfo providerInfo = context.getPackageManager().resolveContentProvider(authority, 0);
             if (providerInfo == null || !expectedPackage.equals(providerInfo.packageName)) {
                 continue;
@@ -273,34 +415,39 @@ public final class SheveryPrivilege {
                             extracted = container.binder;
                         }
                     }
-                    if (extracted != null && extracted.pingBinder()) {
-                        onBinderReceived(extracted, pkg);
-                        return true;
+                    if (extracted != null && extracted.isBinderAlive()) {
+                        receive(extracted, pkg, true, attempt);
+                        return;
                     }
                 }
-            } catch (Throwable ignored) {
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Could not acquire provider binder", e);
             }
         }
-        return pingBinder();
     }
 
-    private static boolean attachApplicationFast(@NonNull IBinder targetBinder, @NonNull String packageName) throws RemoteException {
-        Bundle args = new Bundle();
-        args.putInt(ATTACH_APPLICATION_API_VERSION, SheveryApiConstants.SERVER_VERSION);
-        args.putString(ATTACH_APPLICATION_PACKAGE_NAME, packageName);
-        args.putString(SheveryApiConstants.ATTACH_APPLICATION_CLIENT_CHANNEL, SheveryApiConstants.CHANNEL_SHEVERY_NATIVE);
-        args.putString(SheveryApiConstants.EXTRA_REQUESTED_PERMISSION, SheveryApiConstants.PERMISSION_PRIVILEGED_API);
-
+    private static boolean attach(Link link, String pkg, boolean nativeChannel, boolean old) throws RemoteException {
         Parcel data = Parcel.obtain();
         Parcel reply = Parcel.obtain();
         try {
             data.writeInterfaceToken(SheveryApiConstants.BINDER_DESCRIPTOR);
-            data.writeStrongBinder(SHEVERY_APPLICATION.asBinder());
-            data.writeInt(1);
-            args.writeToParcel(data, 0);
-            boolean result = targetBinder.transact(TRANSACTION_attachApplication_v13, data, reply, 0);
+            data.writeStrongBinder(link);
+            if (old) {
+                data.writeString(pkg);
+            } else {
+                Bundle args = new Bundle();
+                args.putInt(ATTACH_APPLICATION_API_VERSION, SheveryApiConstants.SERVER_VERSION);
+                args.putString(ATTACH_APPLICATION_PACKAGE_NAME, pkg);
+                if (nativeChannel) {
+                    args.putString(SheveryApiConstants.ATTACH_APPLICATION_CLIENT_CHANNEL, SheveryApiConstants.CHANNEL_SHEVERY_NATIVE);
+                    args.putString(SheveryApiConstants.EXTRA_REQUESTED_PERMISSION, SheveryApiConstants.PERMISSION_PRIVILEGED_API);
+                }
+                data.writeInt(1);
+                args.writeToParcel(data, 0);
+            }
+            if (!link.target.transact(old ? 14 : TRANSACTION_attachApplication_v13, data, reply, 0)) return false;
             reply.readException();
-            return result;
+            return true;
         } finally {
             reply.recycle();
             data.recycle();
@@ -308,108 +455,117 @@ public final class SheveryPrivilege {
     }
 
     @RestrictTo(LIBRARY_GROUP_PREFIX)
-    public static synchronized void onBinderReceived(@Nullable IBinder newBinder, @Nullable String packageName) {
-        if (binder == newBinder && (newBinder == null || newBinder.pingBinder())) {
+    public static void onBinderReceived(@Nullable IBinder target, @Nullable String pkg) {
+        receive(target, pkg, true, null);
+    }
+
+    @RestrictTo(LIBRARY_GROUP_PREFIX)
+    public static void receiveLegacy(@Nullable IBinder target, @Nullable String pkg) {
+        receive(target, pkg, false, null);
+    }
+
+    private static void receive(IBinder target, String pkg, boolean nativeChannel, Snapshot attempt) {
+        Snapshot before = snapshot;
+        if (target == null) {
+            reconnectContext = null;
+            retire(before.link, State.DISCONNECTED, false);
             return;
         }
-
-        if (newBinder == null) {
-            if (binder != null) {
-                try {
-                    binder.unlinkToDeath(DEATH_RECIPIENT, 0);
-                } catch (Throwable ignored) {
+        if (pkg == null || (before.link != null && before.link.target == target)) return;
+        Link link = new Link(target);
+        Link old;
+        synchronized (LOCK) {
+            if (attempt != null && snapshot != attempt) return;
+            old = snapshot.link;
+            if (old != null && old.target == target) return;
+            boolean notify = snapshot.isReady();
+            publish(new Snapshot(State.HANDSHAKING, snapshot.generation + 1, link, null, false));
+            if (notify) dispatchBinderDead();
+            MAIN_HANDLER.postDelayed(link, 10000);
+        }
+        if (old != null) unlink(old);
+        try {
+            target.linkToDeath(link, 0);
+            if (snapshot.link != link) {
+                unlink(link);
+                return;
+            }
+            if (!attach(link, pkg, nativeChannel, false)) {
+                if (nativeChannel) link.run();
+                else if (snapshot.link == link && !attach(link, pkg, false, true)) {
+                    if (SheveryApiConstants.BINDER_DESCRIPTOR.equals(target.getInterfaceDescriptor()))
+                        link.complete(null, true);
+                    else link.run();
                 }
             }
-            binder = null;
-            service = null;
-            serverUid = -1;
-            serverApiVersion = -1;
-            serverPatchVersion = -1;
-            serverContext = null;
-            permissionGranted = false;
-            shouldShowRequestPermissionRationale = false;
-            capabilitiesMask = 0;
-            binderReady = false;
-
-            // Keep the Shizuku compatibility facade in sync; otherwise Shizuku.getBinder()
-            // would keep exposing the dead binder after this death recipient fires.
-            Shizuku.syncFromShevery(null, -1, -1, -1, null, false, false);
-
-            dispatchBinderDead();
-            return;
-        }
-
-        if (binder != null) {
-            try {
-                binder.unlinkToDeath(DEATH_RECIPIENT, 0);
-            } catch (Throwable ignored) {
-            }
-        }
-
-        binder = newBinder;
-        service = IShizukuService.Stub.asInterface(newBinder);
-
-        try {
-            newBinder.linkToDeath(DEATH_RECIPIENT, 0);
-        } catch (Throwable e) {
-            Log.w(TAG, "linkToDeath failed", e);
-        }
-
-        if (packageName != null) {
-            try {
-                attachApplicationFast(newBinder, packageName);
-            } catch (Throwable e) {
-                Log.e(TAG, "attachApplicationFast failed for " + packageName, e);
-            }
+        } catch (RemoteException | RuntimeException e) {
+            retire(link, State.UNAVAILABLE, false);
+            Log.w(TAG, "Binder attachment failed", e);
         }
     }
 
-    /**
-     * Synchronizes state when {@link Shizuku#onBinderReceived(IBinder, String)} attaches first,
-     * avoiding a duplicate {@code attachApplication} Binder transaction.
-     */
+    /** Compatibility bridge for SDK modules built before shared connection tracking. */
     @RestrictTo(LIBRARY_GROUP_PREFIX)
-    public static synchronized void syncFromShizuku(
-            @Nullable IBinder newBinder,
-            int uid,
-            int apiVer,
-            int patchVer,
-            @Nullable String seContext,
-            boolean granted,
-            boolean showRationale
-    ) {
-        binder = newBinder;
-        service = newBinder != null ? IShizukuService.Stub.asInterface(newBinder) : null;
-        serverUid = uid;
-        serverApiVersion = apiVer;
-        serverPatchVersion = patchVer;
-        serverContext = seContext;
-        permissionGranted = granted;
-        shouldShowRequestPermissionRationale = showRationale;
-        capabilitiesMask = granted ? SheveryApiConstants.DEFAULT_CAPABILITIES : 0;
-        binderReady = newBinder != null && newBinder.pingBinder();
-        if (binderReady) {
-            dispatchBinderReceived();
-        } else {
-            dispatchBinderDead();
-        }
+    public static void syncFromShizuku(@Nullable IBinder target, int uid, int version, int patch,
+                                        @Nullable String context, boolean granted, boolean rationale) {
+        Link link = snapshot.link;
+        if (link == null || target != link.target) return;
+        Bundle data = new Bundle();
+        data.putInt(BIND_APPLICATION_SERVER_UID, uid);
+        data.putInt(BIND_APPLICATION_SERVER_VERSION, version);
+        data.putInt(BIND_APPLICATION_SERVER_PATCH_VERSION, patch);
+        data.putString(BIND_APPLICATION_SERVER_SECONTEXT, context);
+        data.putBoolean(BIND_APPLICATION_PERMISSION_GRANTED, granted);
+        data.putBoolean(BIND_APPLICATION_SHOULD_SHOW_REQUEST_PERMISSION_RATIONALE, rationale);
+        link.bindApplication(data);
     }
 
     @RestrictTo(LIBRARY_GROUP_PREFIX)
     public static void syncPermissionResultFromShizuku(int requestCode, boolean allowed) {
-        permissionGranted = allowed;
-        if (allowed) {
-            shouldShowRequestPermissionRationale = false;
-            if (capabilitiesMask == 0) {
-                capabilitiesMask = SheveryApiConstants.DEFAULT_CAPABILITIES;
-            }
-        } else {
-            capabilitiesMask = 0;
+        Link link = snapshot.link;
+        if (link == null) return;
+        Bundle data = new Bundle();
+        data.putBoolean(REQUEST_PERMISSION_REPLY_ALLOWED, allowed);
+        link.dispatchRequestPermissionResult(requestCode, data);
+    }
+
+    private static final java.util.Set<Observer> observers = new java.util.HashSet<>();
+
+    private static final class Observer implements AutoCloseable {
+        volatile java.util.function.Consumer<Snapshot> callback;
+
+        void emit(Snapshot value) {
+            MAIN_HANDLER.post(() -> {
+                java.util.function.Consumer<Snapshot> active = callback;
+                if (active != null) active.accept(value);
+            });
         }
-        dispatchPermissionResult(
-                requestCode,
-                allowed ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED
-        );
+
+        @Override public void close() {
+            synchronized (LOCK) {
+                callback = null;
+                observers.remove(this);
+            }
+        }
+    }
+
+    /** Receive ordered state transitions on the main looper. Close to unsubscribe. */
+    @NonNull
+    public static AutoCloseable observe(@NonNull java.util.function.Consumer<Snapshot> callback) {
+        Observer observer = new Observer();
+        observer.callback = Objects.requireNonNull(callback);
+        synchronized (LOCK) {
+            observers.add(observer);
+            observer.emit(snapshot);
+        }
+        return observer;
+    }
+
+    private static void publish(Snapshot next) {
+        if (snapshot.link != null && snapshot.link != next.link)
+            SheveryServiceConnections.disconnectAllAsync(MAIN_HANDLER);
+        snapshot = next;
+        for (Observer observer : observers) observer.emit(next);
     }
 
     public static void addBinderReceivedListener(@NonNull OnBinderReceivedListener listener) {
@@ -426,9 +582,9 @@ public final class SheveryPrivilege {
 
     public static void addBinderReceivedListenerSticky(@NonNull OnBinderReceivedListener listener, @Nullable Handler handler) {
         Objects.requireNonNull(listener);
-        RECEIVED_LISTENERS.add(new ListenerEntry<>(listener, handler));
-        if (binderReady && pingBinder()) {
-            postToHandler(handler, listener::onBinderReceived);
+        synchronized (LOCK) {
+            ListenerEntry<OnBinderReceivedListener> entry = new ListenerEntry<>(listener, handler);
+            if (RECEIVED_LISTENERS.add(entry) && snapshot.isReady()) notifyReady(entry);
         }
     }
 
@@ -461,62 +617,56 @@ public final class SheveryPrivilege {
     }
 
     private static void postToHandler(@Nullable Handler handler, @NonNull Runnable action) {
-        if (handler != null) {
-            handler.post(action);
-        } else if (Looper.myLooper() == Looper.getMainLooper()) {
-            action.run();
-        } else {
-            MAIN_HANDLER.post(action);
-        }
+        (handler != null ? handler : MAIN_HANDLER).post(action);
+    }
+
+    private static void notifyReady(ListenerEntry<OnBinderReceivedListener> entry) {
+        long generation = snapshot.generation;
+        postToHandler(entry.handler, () -> {
+            if (snapshot.generation == generation && snapshot.isReady() && RECEIVED_LISTENERS.contains(entry))
+                entry.listener.onBinderReceived();
+        });
     }
 
     private static void dispatchBinderReceived() {
-        for (ListenerEntry<OnBinderReceivedListener> entry : RECEIVED_LISTENERS) {
-            postToHandler(entry.handler, entry.listener::onBinderReceived);
-        }
+        for (ListenerEntry<OnBinderReceivedListener> entry : RECEIVED_LISTENERS) notifyReady(entry);
     }
 
     private static void dispatchBinderDead() {
+        long generation = snapshot.generation;
         for (ListenerEntry<OnBinderDeadListener> entry : DEAD_LISTENERS) {
-            postToHandler(entry.handler, entry.listener::onBinderDead);
+            postToHandler(entry.handler, () -> {
+                if (snapshot.generation == generation && DEAD_LISTENERS.contains(entry)) entry.listener.onBinderDead();
+            });
         }
     }
 
     private static void dispatchPermissionResult(int requestCode, int result) {
+        long generation = snapshot.generation;
         for (ListenerEntry<OnPermissionResultListener> entry : PERMISSION_LISTENERS) {
-            postToHandler(entry.handler, () -> entry.listener.onPermissionResult(requestCode, result));
+            postToHandler(entry.handler, () -> {
+                if (snapshot.generation == generation && PERMISSION_LISTENERS.contains(entry))
+                    entry.listener.onPermissionResult(requestCode, result);
+            });
         }
     }
 
     @NonNull
     public static IShizukuService requireService() {
-        IShizukuService current = service;
-        if (current == null) {
-            IBinder shizukuBinder = Shizuku.getBinder();
-            if (shizukuBinder != null && shizukuBinder.pingBinder()) {
-                current = IShizukuService.Stub.asInterface(shizukuBinder);
-                binder = shizukuBinder;
-                service = current;
-            }
-        }
-        if (current == null) {
-            throw new IllegalStateException("Shevery binder has not been received yet");
-        }
-        return current;
+        Snapshot current = snapshot;
+        if (!current.isReady()) throw new IllegalStateException("Shevery handshake is incomplete");
+        return current.link.service;
     }
 
     @Nullable
     public static IBinder getBinder() {
-        IBinder current = binder;
-        if (current != null && current.pingBinder()) {
-            return current;
-        }
-        return Shizuku.getBinder();
+        Link current = snapshot.link;
+        return current == null ? null : current.target;
     }
 
     public static boolean pingBinder() {
         IBinder current = getBinder();
-        return current != null && current.pingBinder();
+        return snapshot.isReady() && current != null && current.pingBinder();
     }
 
     /**
@@ -524,7 +674,8 @@ public final class SheveryPrivilege {
      * Adapted from Nightzuku API ({@code NightClient.getCapabilities()}).
      */
     public static int getCapabilities() {
-        return capabilitiesMask;
+        Snapshot current = snapshot;
+        return current.link != null && current.link.target.isBinderAlive() ? current.capabilities : 0;
     }
 
     /**
@@ -532,7 +683,17 @@ public final class SheveryPrivilege {
      * is granted to this client. Adapted from Nightzuku API ({@code NightClient.hasCapability(int)}).
      */
     public static boolean hasCapability(int capabilityFlag) {
-        return (capabilitiesMask & capabilityFlag) != 0;
+        return hasAnyCapability(capabilityFlag);
+    }
+
+    /** True only for a non-empty subset of the last confirmed grant. */
+    public static boolean hasAllCapabilities(int mask) {
+        return mask != 0 && (getCapabilities() & mask) == mask;
+    }
+
+    /** Unknown bits never count as granted. */
+    public static boolean hasAnyCapability(int mask) {
+        return (getCapabilities() & mask) != 0;
     }
 
     @NonNull
@@ -548,7 +709,8 @@ public final class SheveryPrivilege {
 
     public static void transactRemote(@NonNull Parcel data, @Nullable Parcel reply, int flags) {
         try {
-            requireService().asBinder().transact(SheveryApiConstants.BINDER_TRANSACTION_transact, data, reply, flags);
+            if (!requireService().asBinder().transact(SheveryApiConstants.BINDER_TRANSACTION_transact, data, reply, flags))
+                throw new UnsupportedOperationException("Server rejected transaction");
         } catch (RemoteException e) {
             throw new RuntimeException(e);
         }
@@ -598,7 +760,8 @@ public final class SheveryPrivilege {
             data.writeStringArray(env);
             data.writeString(dir);
             data.writeLong(timeoutMs);
-            current.transact(SheveryApiConstants.BINDER_TRANSACTION_execFast, data, reply, 0);
+            if (!current.transact(SheveryApiConstants.BINDER_TRANSACTION_execFast, data, reply, 0))
+                throw new UnsupportedOperationException("Server rejected transaction");
             reply.readException();
             int exitCode = reply.readInt();
             boolean timedOut = reply.readInt() != 0;
@@ -683,43 +846,57 @@ public final class SheveryPrivilege {
     }
 
     public static void bindUserService(@NonNull UserServiceArgs args, @NonNull ServiceConnection conn) {
-        SheveryServiceConnection connection = SheveryServiceConnections.get(args);
-        connection.addConnection(conn);
-        try {
-            requireService().addUserService(connection, args.forAdd());
-        } catch (RemoteException e) {
-            throw new RuntimeException(e);
-        }
+        addUserService(args, conn, false);
     }
 
     public static int peekUserService(@NonNull UserServiceArgs args, @NonNull ServiceConnection conn) {
-        SheveryServiceConnection connection = SheveryServiceConnections.get(args);
-        connection.addConnection(conn);
+        return addUserService(args, conn, true);
+    }
+
+    private static int addUserService(UserServiceArgs args, ServiceConnection conn, boolean peek) {
+        Bundle bundle = args.forAdd();
+        if (peek) bundle.putBoolean(ShizukuApiConstants.USER_SERVICE_ARG_NO_CREATE, true);
+        IShizukuService target;
+        int protocol;
+        SheveryServiceConnection.Subscription subscription;
+        synchronized (LOCK) {
+            target = requireService();
+            protocol = snapshot.protocol;
+            subscription = SheveryServiceConnections.register(args, Objects.requireNonNull(conn), peek);
+        }
+        boolean accepted = false;
         try {
-            Bundle bundle = args.forAdd();
-            bundle.putBoolean(ShizukuApiConstants.USER_SERVICE_ARG_NO_CREATE, true);
-            return requireService().addUserService(connection, bundle);
+            int result = target.addUserService(subscription.connection, bundle);
+            // Before v13 a successful peek returned zero, and a miss returned one.
+            if (peek && protocol < 13 && result != 0) return -1;
+            accepted = result >= 0;
+            return result;
         } catch (RemoteException e) {
             throw new RuntimeException(e);
+        } finally {
+            subscription.finish(accepted);
         }
     }
 
+    /** Detach one listener, or all listeners if conn is null. Removal stops the entire service. */
     public static void unbindUserService(@NonNull UserServiceArgs args, @Nullable ServiceConnection conn, boolean remove) {
-        if (remove) {
-            try {
-                requireService().removeUserService(null, args.forRemove(true));
-            } catch (RemoteException e) {
-                throw new RuntimeException(e);
-            }
-        } else {
-            SheveryServiceConnection connection = SheveryServiceConnections.get(args);
-            try {
-                requireService().removeUserService(connection, args.forRemove(false));
-            } catch (RemoteException e) {
-                throw new RuntimeException(e);
-            }
-            connection.clearConnections();
-            SheveryServiceConnections.remove(connection);
+        SheveryServiceConnection connection;
+        Snapshot before;
+        synchronized (LOCK) {
+            before = snapshot;
+            connection = SheveryServiceConnections.find(args);
+        }
+        if (!remove) {
+            if (connection == null || !connection.unsubscribe(conn)) return;
+            // Older servers ignore the remove flag and would destroy the remote service.
+            if (before.protocol < 13 || (before.protocol == 13 && before.patch < 4)) return;
+        }
+        if (!before.isReady()) throw new IllegalStateException("Shevery handshake is incomplete");
+        try {
+            before.link.service.removeUserService(remove ? null : connection, args.forRemove(remove));
+            if (remove && connection != null) connection.died();
+        } catch (RemoteException e) {
+            throw new RuntimeException(e);
         }
     }
 
@@ -728,15 +905,16 @@ public final class SheveryPrivilege {
     }
 
     public static int checkSelfPermission() {
-        if (permissionGranted) {
-            return PackageManager.PERMISSION_GRANTED;
-        }
+        Snapshot before = snapshot;
         try {
-            permissionGranted = requireService().checkSelfPermission();
-            if (permissionGranted && capabilitiesMask == 0) {
-                capabilitiesMask = SheveryApiConstants.DEFAULT_CAPABILITIES;
+            boolean granted = requireService().checkSelfPermission();
+            synchronized (LOCK) {
+                if (snapshot != before) return PackageManager.PERMISSION_DENIED;
+                if (granted != (before.state == State.CONNECTED)) {
+                    publish(new Snapshot(before, granted, 0));
+                }
             }
-            return permissionGranted ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED;
+            return granted ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED;
         } catch (RemoteException e) {
             throw new RuntimeException(e);
         }
@@ -751,18 +929,14 @@ public final class SheveryPrivilege {
     }
 
     public static boolean shouldShowRequestPermissionRationale() {
-        if (permissionGranted) return false;
-        if (shouldShowRequestPermissionRationale) return true;
         try {
-            shouldShowRequestPermissionRationale = requireService().shouldShowRequestPermissionRationale();
-            return shouldShowRequestPermissionRationale;
+            return requireService().shouldShowRequestPermissionRationale();
         } catch (RemoteException e) {
             throw new RuntimeException(e);
         }
     }
 
     public static int checkRemotePermission(@NonNull String permission) {
-        if (serverUid == 0) return PackageManager.PERMISSION_GRANTED;
         try {
             return requireService().checkPermission(permission);
         } catch (RemoteException e) {
@@ -771,10 +945,10 @@ public final class SheveryPrivilege {
     }
 
     public static int getUid() {
-        if (serverUid != -1) return serverUid;
+        Snapshot current = snapshot;
+        if (current.uid != -1) return current.uid;
         try {
-            serverUid = requireService().getUid();
-            return serverUid;
+            return requireService().getUid();
         } catch (RemoteException e) {
             throw new RuntimeException(e);
         } catch (SecurityException e) {
@@ -783,10 +957,10 @@ public final class SheveryPrivilege {
     }
 
     public static int getVersion() {
-        if (serverApiVersion != -1) return serverApiVersion;
+        Snapshot current = snapshot;
+        if (current.protocol != -1) return current.protocol;
         try {
-            serverApiVersion = requireService().getVersion();
-            return serverApiVersion;
+            return requireService().getVersion();
         } catch (RemoteException e) {
             throw new RuntimeException(e);
         } catch (SecurityException e) {
@@ -799,15 +973,15 @@ public final class SheveryPrivilege {
     }
 
     public static int getServerPatchVersion() {
-        return serverPatchVersion;
+        return snapshot.patch;
     }
 
     @Nullable
     public static String getSELinuxContext() {
-        if (serverContext != null) return serverContext;
+        Snapshot current = snapshot;
+        if (current.context != null) return current.context;
         try {
-            serverContext = requireService().getSELinuxContext();
-            return serverContext;
+            return requireService().getSELinuxContext();
         } catch (RemoteException e) {
             throw new RuntimeException(e);
         } catch (SecurityException e) {
