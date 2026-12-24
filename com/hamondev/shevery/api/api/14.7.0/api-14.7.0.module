@@ -1,0 +1,151 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.hamondev.shevery.api",
+    "module": "api",
+    "version": "14.7.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "com.hamondev.shevery.api",
+          "module": "aidl",
+          "version": {
+            "requires": "14.7.0"
+          }
+        },
+        {
+          "group": "com.hamondev.shevery.api",
+          "module": "shared",
+          "version": {
+            "requires": "14.7.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "api-14.7.0.aar",
+          "url": "api-14.7.0.aar",
+          "size": 55226,
+          "sha512": "ab8e5d00b9dc4d34a0ec75e7acc6ee9143cbd09f2e5f9255cbac17ff826890175a118677dfb4c1af01a7548712c66a01f06494f3036d0e21aaa5df4b26b1bbf8",
+          "sha256": "eb5cca026c616ac9b298d9b52d1afa2ebc249f3561c91aab41a1625bf17de621",
+          "sha1": "d4028c5daa957945be71f03b193481ab66625946",
+          "md5": "ac37372f80babcd2cfa1667901822d07"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.annotation",
+          "module": "annotation",
+          "version": {
+            "requires": "1.11.0"
+          }
+        },
+        {
+          "group": "com.hamondev.shevery.api",
+          "module": "aidl",
+          "version": {
+            "requires": "14.7.0"
+          }
+        },
+        {
+          "group": "com.hamondev.shevery.api",
+          "module": "shared",
+          "version": {
+            "requires": "14.7.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "api-14.7.0.aar",
+          "url": "api-14.7.0.aar",
+          "size": 55226,
+          "sha512": "ab8e5d00b9dc4d34a0ec75e7acc6ee9143cbd09f2e5f9255cbac17ff826890175a118677dfb4c1af01a7548712c66a01f06494f3036d0e21aaa5df4b26b1bbf8",
+          "sha256": "eb5cca026c616ac9b298d9b52d1afa2ebc249f3561c91aab41a1625bf17de621",
+          "sha1": "d4028c5daa957945be71f03b193481ab66625946",
+          "md5": "ac37372f80babcd2cfa1667901822d07"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "api-14.7.0-sources.jar",
+          "url": "api-14.7.0-sources.jar",
+          "size": 27591,
+          "sha512": "7efe9ab85ba3ff8e4d2dc2c3f2af26909aac6ea46292f6e10854a2c434cfe935a01af3dea077eff3f793140620cbba8a1949ada994dad946b0aaab388525a2ad",
+          "sha256": "063c941cf1046d39f5e5624b5bd0bcd732276a518d93df548b69d1ea9f8af611",
+          "sha1": "24cf31526e0246f1c7d977b8c638ed0e43e29372",
+          "md5": "78fc4b69ab3f75bcb221cc9a82a8cd0a"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseJavaDocPublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "api-14.7.0-javadoc.jar",
+          "url": "api-14.7.0-javadoc.jar",
+          "size": 537792,
+          "sha512": "7d373da5802a9304fdbfb31d318cf1c5f7dd5973c998f1758041d5ef6769587862ff9ac9720121fdb1ab552d9beacd098419fed2efa2c9fdadf3efbff05427e0",
+          "sha256": "274b9ea435a145e54f484282c0e3634c24b0ca45dd3330d991b884c6cedd9efa",
+          "sha1": "953846d5d7ca45c10fd818d69d6a3f64636cd0e5",
+          "md5": "db972fd4b532736a714d66a25a511e05"
+        }
+      ]
+    }
+  ]
+}

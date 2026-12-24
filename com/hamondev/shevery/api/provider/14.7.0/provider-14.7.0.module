@@ -1,0 +1,137 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.hamondev.shevery.api",
+    "module": "provider",
+    "version": "14.7.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "com.hamondev.shevery.api",
+          "module": "api",
+          "version": {
+            "requires": "14.7.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "provider-14.7.0.aar",
+          "url": "provider-14.7.0.aar",
+          "size": 11106,
+          "sha512": "0a7cb02eeec2f3ffda2b304d3e8f9294b9de46db6ce920dabc7127e7820d805759df0c08b7825b3d12239dac1a7d2b56022b10684c4c40e7e029fc1b684fbaa4",
+          "sha256": "a9cd31b4784e1191192c418882df973f4e7e1109835462da58240ee12b006a77",
+          "sha1": "18de4d723d5288cca08f3dc4caac50c92d365429",
+          "md5": "ed97e2e249b46a141b666f761479b9b2"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "androidx.annotation",
+          "module": "annotation",
+          "version": {
+            "requires": "1.11.0"
+          }
+        },
+        {
+          "group": "com.hamondev.shevery.api",
+          "module": "api",
+          "version": {
+            "requires": "14.7.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "provider-14.7.0.aar",
+          "url": "provider-14.7.0.aar",
+          "size": 11106,
+          "sha512": "0a7cb02eeec2f3ffda2b304d3e8f9294b9de46db6ce920dabc7127e7820d805759df0c08b7825b3d12239dac1a7d2b56022b10684c4c40e7e029fc1b684fbaa4",
+          "sha256": "a9cd31b4784e1191192c418882df973f4e7e1109835462da58240ee12b006a77",
+          "sha1": "18de4d723d5288cca08f3dc4caac50c92d365429",
+          "md5": "ed97e2e249b46a141b666f761479b9b2"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "provider-14.7.0-sources.jar",
+          "url": "provider-14.7.0-sources.jar",
+          "size": 5826,
+          "sha512": "68f1a7465cce8454fb3a7d4dcacdf55c2a8abe8ac8b3c3f3ea552df8c491925cefa82f242dbedb01954b4b25163fd87a960b3d454ebd319c7e77964e2cabd35c",
+          "sha256": "a58e3db7a3b4db0ec96dc8dd327e1585a7f2568e39a569d7bb268b266d5e23e6",
+          "sha1": "53b87992197a44b38f768abcd04204ed16a61817",
+          "md5": "df7d99e6a1af85450ee2a043b1a8631d"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseJavaDocPublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "provider-14.7.0-javadoc.jar",
+          "url": "provider-14.7.0-javadoc.jar",
+          "size": 432753,
+          "sha512": "62ed5d455646548e73c7dcb251514eabc0df8d7178d0d3e99826178c4b9ff819486c12eaeedd011f0354d53e4aec6361e2d5c6132ab4ce72d9e1fb221c38bcdc",
+          "sha256": "3a37fe5950e130535a8ad7debcdf8d41c10762b2dc802081601e1232721e2f32",
+          "sha1": "fbc33560d5454056c5a23046e18e5aa16b7a4c39",
+          "md5": "a384e9754da3a9c95244adc2be7439aa"
+        }
+      ]
+    }
+  ]
+}

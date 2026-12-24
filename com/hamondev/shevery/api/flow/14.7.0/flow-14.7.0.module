@@ -1,0 +1,144 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.hamondev.shevery.api",
+    "module": "flow",
+    "version": "14.7.0",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "9.9.1"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "dependencies": [
+        {
+          "group": "com.hamondev.shevery.api",
+          "module": "api",
+          "version": {
+            "requires": "14.7.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.11.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "flow-14.7.0.aar",
+          "url": "flow-14.7.0.aar",
+          "size": 9808,
+          "sha512": "444f7d57f5b3043189b36c7400f11ec5175fa3e856bb6a8e77eb14b4725f0bcecd16857c8226e70996dda91f18fb274cebe241b81801dd0b34f4a4ab89a19de9",
+          "sha256": "891fbab1955ac2ca781effcfff2a7d86dcfe9055b9acedfcf3ddbf3779201d73",
+          "sha1": "df39cf8022e17ccd5ee899eeca29b7e7b746ded5",
+          "md5": "453ee6cfc59b71d083bdfe728f80fc8f"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "com.hamondev.shevery.api",
+          "module": "api",
+          "version": {
+            "requires": "14.7.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-coroutines-core",
+          "version": {
+            "requires": "1.11.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.2.10"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "flow-14.7.0.aar",
+          "url": "flow-14.7.0.aar",
+          "size": 9808,
+          "sha512": "444f7d57f5b3043189b36c7400f11ec5175fa3e856bb6a8e77eb14b4725f0bcecd16857c8226e70996dda91f18fb274cebe241b81801dd0b34f4a4ab89a19de9",
+          "sha256": "891fbab1955ac2ca781effcfff2a7d86dcfe9055b9acedfcf3ddbf3779201d73",
+          "sha1": "df39cf8022e17ccd5ee899eeca29b7e7b746ded5",
+          "md5": "453ee6cfc59b71d083bdfe728f80fc8f"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseSourcePublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "flow-14.7.0-sources.jar",
+          "url": "flow-14.7.0-sources.jar",
+          "size": 2396,
+          "sha512": "34a423b0cf382e2346e698b2a021504d65d2caeeaefdab11bea9df5f105fc6ff13ffb3b60e187c6296d837f3ef0d0c63b710e1f7ae2cee512384ae41c11ae450",
+          "sha256": "4cbb353325018dad6c0517378f4fc6e80bc89eb27626683c15328043eca2faf2",
+          "sha1": "3bb0aa4ebd12d185c571d82bb35241e4e52e2a57",
+          "md5": "966e98f28d0d7f93923ec5921e61860b"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseJavaDocPublication",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "flow-14.7.0-javadoc.jar",
+          "url": "flow-14.7.0-javadoc.jar",
+          "size": 417836,
+          "sha512": "502f09e83cde1c2b25a4319ecfcc4659a9efe6c2d453b0727ca4adceab5c2657ed8bade150ab6fff72cca6da8b3d819ab28ce47a48a6b2c7880310d13c0bb295",
+          "sha256": "c25e7dd77f0fd7d284aab89ce42cdfba7ee55fe5c4b30341a5e254db9d155fd6",
+          "sha1": "70413fa1ea82074eb637966b4299a4b7b29a2a06",
+          "md5": "4a05c0684bb3c79b6a118899c7c2f746"
+        }
+      ]
+    }
+  ]
+}
