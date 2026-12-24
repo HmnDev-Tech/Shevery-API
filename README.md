@@ -42,8 +42,8 @@ Then add the dependencies in your module's `build.gradle` (or `build.gradle.kts`
 
 ```groovy
 dependencies {
-    implementation "com.hamondev.shevery.api:api:14.6.4"
-    implementation "com.hamondev.shevery.api:provider:14.6.4"
+    implementation "com.hamondev.shevery.api:api:14.7.0"
+    implementation "com.hamondev.shevery.api:provider:14.7.0"
 }
 ```
 
@@ -62,7 +62,7 @@ dependencies {
 </application>
 ```
 
-### 3. Acquire Binder, Check Capabilities & Execute Commands (14.7 candidate)
+### 3. Acquire Binder, Check Capabilities & Execute Commands (14.7)
 
 ```java
 import android.content.pm.PackageManager;
@@ -127,10 +127,9 @@ IBinder rawBinder = SheveryPrivilege.getSystemService("package");
 IPackageManager pm = IPackageManager.Stub.asInterface(rawBinder);
 ```
 
-## Next SDK candidate (14.7.0)
+## SDK 14.7.0
 
-The published stable coordinates above remain 14.6.4 until the next release is verified.
-The candidate introduces a single connection snapshot shared by both Java facades.
+This release introduces a single connection snapshot shared by both Java facades.
 Observe state changes with `SheveryPrivilege.observe()` and close the subscription when
 the owner is destroyed. `connectFast()` reports success only after the handshake.
 Use `connectAsync()` plus a sticky listener for non-blocking initialization.
@@ -143,11 +142,11 @@ The server continues to enforce privileges on every operation.
 
 | Client | Server | Behavior |
 |---|---|---|
-| 14.7 candidate | 14.7 server | Shared session, capability negotiation, batched property reads |
-| 14.7 candidate | Earlier Shevery | Compatible attach and individual property reads |
+| 14.7 client | 14.7 server | Shared session, capability negotiation, batched property reads |
+| 14.7 client | Earlier Shevery | Compatible attach and individual property reads |
 | Earlier client | 14.7 server | Existing AIDL descriptors and transaction IDs retained |
 
-Optional Kotlin module `com.hamondev.shevery.api:flow:14.7.0` (candidate):
+Optional Kotlin module `com.hamondev.shevery.api:flow:14.7.0`:
 
 ```kotlin
 val state = lifecycleScope.connectionState()
@@ -180,7 +179,7 @@ Pushes to `main` and `dev` use conventional commits to determine the next
 version. `main` releases are stable and update `manifest.gradle`.
 Both publish to the `maven` branch and GitHub Packages, then create a GitHub
 release. The Maven branch retains older versions.
-The release script publishes the `aidl`, `shared`, `api`, and `provider`
+The release script publishes the `aidl`, `shared`, `api`, `provider`, and `flow`
 modules; add any new publishable modules to that list.
 
 Publishing is not atomic across GitHub Packages, the Maven branch, and GitHub
